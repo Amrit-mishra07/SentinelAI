@@ -9,7 +9,8 @@ class BanditEngine(BaseEngine):
         if not has_sources(repository, (".py",)):
             return self.skipped()
         try:
-            result = run_scanner(["bandit", "-r", repository, "-c", str(CONFIG_DIR / "bandit.yaml"),
+            # Bandit writes a progress bar to stdout for larger repositories.
+            result = run_scanner(["bandit", "--quiet", "-r", repository, "-c", str(CONFIG_DIR / "bandit.yaml"),
                                   "--ini", "/dev/null", "-f", "json"], repository)
             if result.returncode not in (0, 1):
                 raise RuntimeError(f"Bandit exited {result.returncode}: {result.stderr[:1000]}")
