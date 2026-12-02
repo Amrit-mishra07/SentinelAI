@@ -1,0 +1,62 @@
+name: Live public repository scan
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/live-public-scan.yml
+      - infrastructure/ci-cd/live_scan.py
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      COMPOSE_PROJECT_NAME: sentinel-live-check
+      SCAN_REPOSITORY: ${{ github.repository }}
+      SCAN_BRANCH: main
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Generate temporary service credentials
+        run: |
+          umask 077
+          python - <<'PY'
+          import base64
+          import secrets
+          from pathlib import Path
+
+          key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+          Path(".env").write_text(
+              f"JWT_SECRET={secrets.token_hex(32)}\n"
+              f"SECRETS_ENCRYPTION_KEY={key}\n"
+              f"SCANNER_SERVICE_TOKEN={secrets.token_hex(32)}\n"
+          )
+          PY
+
+      - name: Start API, worker and isolated scanner
+        run: |
+          docker compose build api worker
+          docker compose up -d --no-build --wait --wait-timeout 120 worker
+
+      - name: Scan public main and verify its PDF
+        run: |
+          ref="refs/heads/$SCAN_BRANCH"
+          SCAN_SHA=$(git ls-remote --exit-code "https://github.com/$SCAN_REPOSITORY.git" "$ref" | cut -f1)
+          export SCAN_SHA
+          docker compose exec -T -e SCAN_REPOSITORY -e SCAN_BRANCH -e SCAN_SHA api \
+            /usr/local/bin/python - < infrastructure/ci-cd/live_scan.py
+
+      - name: Show service status on failure
+        if: failure()
+        run: docker compose ps -a
+
+      - name: Remove temporary services and data
+        if: always()
+        run: docker compose down --volumes
