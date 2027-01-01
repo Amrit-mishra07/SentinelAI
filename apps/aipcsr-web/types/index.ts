@@ -57,6 +57,9 @@ export interface Vulnerability {
   repository_name?: string
   ai_status?: string | null
   ai_provider?: string | null
+  ai_model?: string | null
+  prompt_version?: string | null
+  source_sha?: string | null
   ai_error?: string | null
   validation?: unknown
   ai_analysis?: string | null

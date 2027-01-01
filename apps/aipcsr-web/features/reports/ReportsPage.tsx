@@ -11,8 +11,6 @@ import { formatRelative } from '../../lib/formatters';
 import { apiClient } from '../../lib/api-client';
 import { Report } from '../../types';
 import { SearchX, FolderGit2, FileText } from 'lucide-react';
-import { motion } from 'framer-motion';
-
 
 export const ReportsPage: React.FC = () => {
   const router = useRouter();
@@ -25,8 +23,8 @@ export const ReportsPage: React.FC = () => {
       const response = await apiClient.get('/report/list/all');
       setReports(response.data);
       setError(null);
-    } catch (error) {
-      setError(mapApiError(error));
+    } catch (err) {
+      setError(mapApiError(err));
     } finally {
       setIsLoading(false);
     }
@@ -37,72 +35,74 @@ export const ReportsPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-sentinel-text-primary">Reports</h1>
-          <p className="text-sm text-sentinel-text-secondary mt-1">
-            Download or view security audit summaries and generated security reports.
-          </p>
-        </div>
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-[22px] font-semibold text-sentinel-text-primary tracking-tight">Reports</h1>
+        <p className="text-[13px] text-sentinel-text-secondary mt-0.5">
+          Download or view security audit summaries and generated security reports.
+        </p>
       </div>
 
-      <div className="glass-card rounded-xl overflow-hidden shadow-xl">
-        {error ? (<ErrorState description={error} onRetry={fetchReports} />) : isLoading ? (
-          <div className="p-12 text-center text-sentinel-text-secondary">Loading reports...</div>
+      <div className="bg-sentinel-panel border border-sentinel-border rounded-lg overflow-hidden">
+        {error ? (
+          <ErrorState description={error} onRetry={fetchReports} />
+        ) : isLoading ? (
+          <div className="p-4 space-y-2">
+            <div className="h-9 bg-sentinel-elevated rounded" />
+            <div className="h-12 bg-sentinel-elevated rounded" />
+          </div>
         ) : reports.length === 0 ? (
-          <EmptyState 
-            icon={<SearchX className="w-12 h-12 text-sentinel-text-tertiary" />}
+          <EmptyState
+            icon={<SearchX className="w-10 h-10 text-sentinel-text-tertiary" strokeWidth={1.5} />}
             title="No reports generated"
             description="Run a repository security scan first to generate security reports."
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left whitespace-nowrap">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Security reports table">
+            <table className="w-full text-left whitespace-nowrap border-collapse">
+              <caption className="sr-only">Generated security reports</caption>
               <thead>
-                <tr className="border-b border-sentinel-border/30 text-xs uppercase tracking-wider font-semibold text-sentinel-text-secondary bg-sentinel-panel/50">
-                  <th className="px-6 py-4">ID</th>
-                  <th className="px-6 py-4">Repository</th>
-                  <th className="px-6 py-4">Vulnerabilities</th>
-                  <th className="px-6 py-4">Overall Risk</th>
-                  <th className="px-6 py-4">Generated At</th>
-                  <th className="px-6 py-4 text-right">Actions</th>
+                <tr className="border-b border-sentinel-border-muted text-[11px] uppercase tracking-wider font-medium text-sentinel-text-secondary bg-sentinel-inset">
+                  <th scope="col" className="px-2.5 py-3 xl:px-5">ID</th>
+                  <th scope="col" className="px-2.5 py-3 xl:px-5">Repository</th>
+                  <th scope="col" className="px-2.5 py-3 xl:px-5">Vulnerabilities</th>
+                  <th scope="col" className="px-2.5 py-3 xl:px-5">Overall Risk</th>
+                  <th scope="col" className="px-2.5 py-3 xl:px-5">Generated At</th>
+                  <th scope="col" className="px-2.5 py-3 xl:px-5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody>
-                {reports.map((report, i) => (
-                  <motion.tr 
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.3, delay: i * 0.05 }}
-                    key={report.id} 
-                    className="border-b border-sentinel-border/30 hover:bg-sentinel-inset/40 transition-colors group"
-                  >
-                    <td className="px-6 py-4">
-                      <span className="font-mono text-xs text-sentinel-text-secondary">
+              <tbody className="divide-y divide-sentinel-border-muted">
+                {reports.map((report) => (
+                  <tr key={report.id} className="hover:bg-sentinel-elevated transition-colors duration-100">
+                    <td className="px-2.5 py-3 xl:px-5">
+                      <span className="font-mono text-[12px] text-sentinel-text-secondary">
                         #{report.id.substring(0, 6)}
                       </span>
                     </td>
-                    <td className="px-6 py-4 font-mono text-[13px] text-sentinel-text-primary flex items-center">
-                      <FolderGit2 className="w-4 h-4 mr-2 text-sentinel-text-secondary" />
-                      {report.repository_name}
+                    <td className="px-2.5 py-3 xl:px-5 font-mono text-[12px] text-sentinel-text-primary">
+                      <span className="inline-flex items-center max-w-[180px] xl:max-w-[200px]" title={report.repository_name}>
+                        <FolderGit2 className="w-3.5 h-3.5 mr-2 shrink-0 text-sentinel-text-tertiary" strokeWidth={1.75} aria-hidden="true" />
+                        <span className="truncate">{report.repository_name}</span>
+                      </span>
                     </td>
-                    <td className="px-6 py-4 text-[13px] text-white font-medium">
-                      {report.vulnerabilities_count} findings
+                    <td className="px-2.5 py-3 xl:px-5 text-[12px] text-sentinel-text-primary font-medium tabular-nums">
+                      {report.vulnerabilities_count} {report.vulnerabilities_count === 1 ? 'finding' : 'findings'}
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-2.5 py-3 xl:px-5">
                       {report.severity ? (
                         <Badge variant={report.severity} size="sm" />
                       ) : (
-                        <span className="text-xs text-sentinel-text-secondary">{report.status === 'ready' && report.vulnerabilities_count === 0 ? 'Clean' : 'Unavailable'}</span>
+                        <span className="text-[12px] text-sentinel-text-secondary">
+                          {report.status === 'ready' && report.vulnerabilities_count === 0 ? 'Clean' : 'Unavailable'}
+                        </span>
                       )}
                     </td>
-                    <td className="px-6 py-4 text-xs text-sentinel-text-secondary">
+                    <td className="px-2.5 py-3 xl:px-5 text-[12px] text-sentinel-text-secondary tabular-nums">
                       {formatRelative(report.created_at)}
                     </td>
-                    <td className="px-6 py-4 text-right">
-                      <Button 
-                        variant="secondary" 
+                    <td className="px-2.5 py-3 xl:px-5 text-right">
+                      <Button
+                        variant="secondary"
                         size="sm"
                         leftIcon={<FileText className="w-3.5 h-3.5" />}
                         onClick={() => router.push(`/reports/${report.scan_id}`)}
@@ -110,7 +110,7 @@ export const ReportsPage: React.FC = () => {
                         View Report
                       </Button>
                     </td>
-                  </motion.tr>
+                  </tr>
                 ))}
               </tbody>
             </table>

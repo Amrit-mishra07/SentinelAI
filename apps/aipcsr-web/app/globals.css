@@ -15,17 +15,24 @@
     --color-text-secondary: #8b949e;
     --color-text-tertiary: #6e7681;
     --color-accent: #2f81f7;
-    --color-accent-glow: rgba(47, 129, 247, 0.4);
+    --color-accent-subtle: #12233d;
+    --color-accent-glow: rgba(47, 129, 247, 0.25);
     --color-critical: #f85149;
+    --color-critical-subtle: #2b1416;
     --color-high: #ff7b72;
+    --color-high-subtle: #2b1a16;
     --color-medium: #d2a8ff;
+    --color-medium-subtle: #221a33;
     --color-low: #79c0ff;
+    --color-low-subtle: #112236;
     --color-clean: #3fb950;
+    --color-passed-subtle: #112617;
     --color-scanning: #2f81f7;
     --color-pending: #8b949e;
     --color-failed: #f85149;
     --color-completed: #3fb950;
     --color-warning: #d29922;
+    --color-warning-subtle: #29200d;
   }
 
   .light {
@@ -40,17 +47,24 @@
     --color-text-secondary: #57606a;
     --color-text-tertiary: #656d76;
     --color-accent: #0969da;
-    --color-accent-glow: rgba(9, 105, 218, 0.2);
+    --color-accent-subtle: #ddf4ff;
+    --color-accent-glow: rgba(9, 105, 218, 0.15);
     --color-critical: #cf222e;
+    --color-critical-subtle: #ffebe9;
     --color-high: #bc4c00;
+    --color-high-subtle: #fff1e5;
     --color-medium: #8250df;
+    --color-medium-subtle: #fbefff;
     --color-low: #0969da;
+    --color-low-subtle: #ddf4ff;
     --color-clean: #1a7f37;
+    --color-passed-subtle: #dafbe1;
     --color-scanning: #0969da;
     --color-pending: #57606a;
     --color-failed: #cf222e;
     --color-completed: #1a7f37;
     --color-warning: #9a6700;
+    --color-warning-subtle: #fff8c5;
   }
 
   body {
@@ -58,10 +72,9 @@
   }
 
   ::selection {
-    @apply bg-[#2f81f7]/30 text-white;
+    background-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
   }
 
-  /* Custom Scrollbar */
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -75,21 +88,33 @@
   ::-webkit-scrollbar-thumb:hover {
     @apply bg-sentinel-border;
   }
+
+  @media print {
+    .no-print {
+      display: none !important;
+    }
+    body {
+      background: #ffffff;
+      color: #1f2328;
+    }
+  }
 }
 
 @layer utilities {
+  /* Workbench surface classes kept compatible with existing JSX class names. */
   .glass {
-    background-color: color-mix(in srgb, var(--color-bg-panel) 60%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid color-mix(in srgb, var(--color-border) 40%, transparent);
+    background-color: var(--color-bg-panel);
+    border: 1px solid var(--color-border-muted);
   }
-  
+
   .glass-card {
-    background: linear-gradient(to bottom, color-mix(in srgb, var(--color-bg-panel) 80%, transparent), color-mix(in srgb, var(--color-bg-panel) 20%, transparent));
-    border: 1px solid color-mix(in srgb, var(--color-border) 40%, transparent);
-    box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
+    background-color: var(--color-bg-panel);
+    border: 1px solid var(--color-border);
+  }
+
+  .workbench-card {
+    background-color: var(--color-bg-panel);
+    border: 1px solid var(--color-border);
+    border-radius: 0.5rem;
   }
 }

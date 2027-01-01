@@ -18,7 +18,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({ icon, title, description
       <div className="text-sentinel-text-tertiary mb-4">
         {icon}
       </div>
-      <h3 className="text-16px font-medium text-sentinel-text-primary mb-2">
+      <h3 className="text-[15px] font-semibold text-sentinel-text-primary mb-1.5">
         {title}
       </h3>
       <p className="text-[13px] text-sentinel-text-secondary mb-6 max-w-sm">

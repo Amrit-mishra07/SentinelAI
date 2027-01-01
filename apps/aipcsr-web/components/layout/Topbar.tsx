@@ -1,10 +1,9 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, Search, Bell, CheckCircle2, ShieldAlert } from 'lucide-react';
-import { cn } from '../../lib/utils';
-import { formatRelative } from '../../lib/formatters';
+import { Menu, Search, Bell } from 'lucide-react';
 
 export const Topbar: React.FC<{ onMenuClick: () => void }> = ({ onMenuClick }) => {
   const pathname = usePathname();
@@ -17,8 +16,15 @@ export const Topbar: React.FC<{ onMenuClick: () => void }> = ({ onMenuClick }) =
         setShowNotifications(false);
       }
     };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowNotifications(false);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   const formatTitle = (path: string) => {
@@ -28,7 +34,7 @@ export const Topbar: React.FC<{ onMenuClick: () => void }> = ({ onMenuClick }) =
     if (path.startsWith('/reports')) return 'Reports';
     if (path.startsWith('/patches')) return 'AI Patches';
     if (path.startsWith('/settings')) return 'Settings';
-    return '';
+    return 'SentinelAI';
   };
 
   const openSearch = () => {
@@ -36,78 +42,69 @@ export const Topbar: React.FC<{ onMenuClick: () => void }> = ({ onMenuClick }) =
   };
 
   return (
-    <header className="sticky top-0 z-40 flex h-14 w-full items-center justify-between border-b border-sentinel-border bg-sentinel-base/80 px-6 backdrop-blur-md">
-      <div className="flex items-center">
-        <button 
+    <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-sentinel-border-muted bg-sentinel-panel px-4 md:px-6 no-print">
+      <div className="flex items-center min-w-0">
+        <button
+          type="button"
           onClick={onMenuClick}
-          className="mr-4 text-sentinel-text-secondary hover:text-sentinel-text-primary md:hidden focus:outline-none transition-colors"
+          aria-label="Open navigation menu"
+          className="mr-3 p-1.5 rounded-md text-sentinel-text-secondary hover:text-sentinel-text-primary hover:bg-sentinel-elevated md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sentinel-accent transition-colors duration-100"
         >
-          <Menu className="w-5 h-5" />
+          <Menu className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
         </button>
-        <h1 className="text-lg font-medium text-sentinel-text-primary tracking-tight">
+        <span className="text-[15px] font-semibold text-sentinel-text-primary tracking-tight truncate">
           {formatTitle(pathname)}
-        </h1>
+        </span>
       </div>
 
-      <div className="flex items-center space-x-4">
-        {/* Search trigger */}
-        <button 
+      <div className="flex items-center gap-2 sm:gap-3">
+        <button
+          type="button"
           onClick={openSearch}
-          className="flex items-center px-3 py-1.5 bg-sentinel-panel/50 border border-sentinel-border rounded-md text-[13px] text-sentinel-text-tertiary hover:border-sentinel-border-muted transition-colors w-64 justify-between"
+          className="flex items-center px-2.5 py-1.5 bg-sentinel-inset border border-sentinel-border rounded-md text-[12px] text-sentinel-text-tertiary hover:text-sentinel-text-secondary hover:border-sentinel-text-tertiary transition-colors duration-100 w-36 sm:w-56 justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sentinel-accent"
+          aria-label="Open command search"
         >
-          <span className="flex items-center">
-            <Search className="w-4 h-4 mr-2" />
-            Search...
+          <span className="flex items-center gap-2 min-w-0">
+            <Search className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span className="truncate">Search…</span>
           </span>
-          <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded border border-sentinel-border bg-sentinel-base text-[10px] font-mono text-sentinel-text-secondary shadow-sm">
+          <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded border border-sentinel-border-muted bg-sentinel-panel text-[10px] font-mono text-sentinel-text-secondary">
             ⌘K
           </kbd>
         </button>
 
-        {/* Notification Bell */}
         <div className="relative" ref={notifRef}>
-          <button 
-            onClick={() => setShowNotifications(!showNotifications)}
-            className="relative text-sentinel-text-secondary hover:text-sentinel-text-primary transition-colors focus:outline-none focus:ring-2 focus:ring-sentinel-accent rounded-full p-1.5 hover:bg-sentinel-elevated"
+          <button
+            type="button"
+            onClick={() => setShowNotifications((prev) => !prev)}
+            aria-label="Notifications"
+            aria-expanded={showNotifications}
+            className="text-sentinel-text-secondary hover:text-sentinel-text-primary transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sentinel-accent rounded-md p-1.5 hover:bg-sentinel-elevated"
           >
-            <span className="absolute top-1.5 right-1.5 flex h-2 w-2 rounded-full bg-sentinel-accent">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sentinel-accent opacity-75"></span>
-            </span>
-            <Bell className="w-5 h-5" />
+            <Bell className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 bg-sentinel-panel border border-sentinel-border rounded-lg shadow-2xl overflow-hidden animate-slide-in-right" style={{ animationDuration: '0.2s' }}>
-              <div className="p-3 border-b border-sentinel-border bg-sentinel-base/50 flex justify-between items-center">
-                <h3 className="text-sm font-medium text-sentinel-text-primary">Notifications</h3>
-                <span className="text-xs text-sentinel-accent cursor-pointer hover:underline">Mark all read</span>
+            <div
+              role="region"
+              aria-label="Notifications"
+              className="absolute right-0 mt-2 w-72 bg-sentinel-panel border border-sentinel-border rounded-lg shadow-lg overflow-hidden z-50"
+            >
+              <div className="px-3.5 py-2.5 border-b border-sentinel-border-muted flex justify-between items-center">
+                <h2 className="text-[13px] font-semibold text-sentinel-text-primary">Notifications</h2>
+                <Link
+                  href="/settings"
+                  onClick={() => setShowNotifications(false)}
+                  className="text-[11px] text-sentinel-accent hover:underline"
+                >
+                  Preferences
+                </Link>
               </div>
-              <div className="max-h-80 overflow-y-auto">
-                <div className="p-3 border-b border-sentinel-border/50 hover:bg-sentinel-elevated transition-colors cursor-pointer flex gap-3">
-                  <div className="mt-0.5">
-                    <CheckCircle2 className="w-4 h-4 text-sentinel-completed" />
-                  </div>
-                  <div>
-                    <p className="text-[13px] text-sentinel-text-primary">Scan completed for <span className="font-mono">frontend-monorepo</span></p>
-                    <p className="text-[11px] text-sentinel-text-secondary mt-1">Found 3 vulnerabilities. Patches generated.</p>
-                    <p className="text-[10px] text-sentinel-text-tertiary mt-2">Just now</p>
-                  </div>
-                </div>
-                <div className="p-3 hover:bg-sentinel-elevated transition-colors cursor-pointer flex gap-3">
-                  <div className="mt-0.5">
-                    <ShieldAlert className="w-4 h-4 text-sentinel-critical" />
-                  </div>
-                  <div>
-                    <p className="text-[13px] text-sentinel-text-primary">High severity vulnerability found</p>
-                    <p className="text-[11px] text-sentinel-text-secondary mt-1">SQL Injection detected in <span className="font-mono">auth.py</span></p>
-                    <p className="text-[10px] text-sentinel-text-tertiary mt-2">2 hours ago</p>
-                  </div>
-                </div>
-              </div>
-              <div className="p-2 border-t border-sentinel-border bg-sentinel-base/50 text-center">
-                <button className="text-[12px] text-sentinel-text-secondary hover:text-sentinel-text-primary">
-                  View all activity
-                </button>
+              <div className="px-4 py-6 text-center space-y-1.5">
+                <p className="text-[13px] text-sentinel-text-primary font-medium">No unread notifications</p>
+                <p className="text-[12px] text-sentinel-text-secondary">
+                  Configure opt-in email delivery under Settings when SMTP is enabled.
+                </p>
               </div>
             </div>
           )}

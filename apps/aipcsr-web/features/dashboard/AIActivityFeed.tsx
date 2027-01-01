@@ -1,17 +1,19 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
+import Link from 'next/link';
 import { SeverityLevel } from '../../types';
 import { Badge } from '../../components/ui/Badge';
 import { formatTime } from '../../lib/formatters';
-import { motion } from 'framer-motion';
-import { Sparkles, ArrowRight } from 'lucide-react';
+import { ArrowRight, Sparkles } from 'lucide-react';
 
-interface AIActivityEvent {
+export interface AIActivityEvent {
+  id: string;
   time: string;
   file: string;
   status: string;
   severity: SeverityLevel;
+  validationLabel?: string;
 }
 
 interface AIActivityFeedProps {
@@ -19,60 +21,48 @@ interface AIActivityFeedProps {
 }
 
 export const AIActivityFeed: React.FC<AIActivityFeedProps> = ({ events }) => {
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [events]);
-
   return (
-    <div 
-      ref={scrollRef}
-      className="bg-black/40 rounded-xl font-mono text-[13px] border border-white/5 p-4 max-h-[300px] overflow-y-auto"
-    >
+    <div className="rounded-md border border-sentinel-border-muted bg-sentinel-inset divide-y divide-sentinel-border-muted max-h-[280px] overflow-y-auto">
       {events.length === 0 ? (
-        <div className="text-sentinel-text-tertiary text-center py-8">
-          No recent AI patch activity
+        <div className="text-sentinel-text-tertiary text-center text-[13px] py-8 px-4">
+          No AI analysis activity yet. Completed scans with configured AI keys will appear here.
         </div>
       ) : (
-        <div className="space-y-3">
-          {events.map((event, i) => (
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.98 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: i * 0.1 }}
-              key={i} 
-              className="flex items-start sm:items-center flex-col sm:flex-row leading-relaxed py-1.5 border-b border-white/5 last:border-0 hover:bg-white/5 transition-colors -mx-2 px-2 rounded-lg"
-            >
-              <span className="text-sentinel-text-tertiary w-24 shrink-0 flex items-center">
-                <Sparkles className="w-3 h-3 mr-1.5 text-sentinel-accent" />
-                [{formatTime(event.time).split(' ')[0]}]
-              </span>
-              
-              <span className="text-sentinel-text-secondary mx-2 hidden sm:inline">
-                AI analysis
-              </span>
-              
-              <span className="text-sentinel-accent truncate max-w-[200px] md:max-w-[300px]" title={event.file}>
-                {event.file}
-              </span>
-              
-              <span className="text-sentinel-text-secondary mx-2 hidden sm:flex items-center">
-                <ArrowRight className="w-3 h-3" />
-              </span>
+        events.map((event) => (
+          <div
+            key={event.id}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 py-2.5 hover:bg-sentinel-elevated transition-colors duration-100"
+          >
+            <span className="text-[11px] font-mono text-sentinel-text-tertiary tabular-nums w-16 shrink-0 inline-flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-sentinel-accent shrink-0" aria-hidden="true" />
+              {formatTime(event.time).split(' ')[0]}
+            </span>
 
-              <span className="text-sentinel-text-primary ml-auto sm:ml-2 sm:mr-auto mt-1 sm:mt-0 font-sans font-medium text-sm">
-                {event.status}
+            <span className="font-mono text-[12px] text-sentinel-text-primary truncate max-w-[220px]" title={event.file}>
+              {event.file}
+            </span>
+
+            <span className="text-[12px] text-sentinel-text-secondary">
+              {event.status}
+            </span>
+
+            {event.validationLabel && (
+              <span className="text-[11px] px-2 py-0.5 rounded-md border border-sentinel-border bg-sentinel-panel text-sentinel-text-secondary">
+                {event.validationLabel}
               </span>
-              
-              <div className="mt-2 sm:mt-0 ml-0 sm:ml-4 flex-shrink-0">
-                <Badge variant={event.severity} />
-              </div>
-            </motion.div>
-          ))}
-        </div>
+            )}
+
+            <div className="ml-auto flex items-center gap-3">
+              <Badge variant={event.severity} />
+              <Link
+                href="/patches"
+                className="text-[12px] text-sentinel-accent hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                Review <ArrowRight className="w-3 h-3" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        ))
       )}
     </div>
   );
