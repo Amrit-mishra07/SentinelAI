@@ -14,11 +14,11 @@ RUN pip install --no-cache-dir -r apps/aipcsr-api/requirements.txt \
     && mkdir /reports \
     && chown 10001:10001 /reports
 COPY --chown=10001:10001 apps/aipcsr-api/ apps/aipcsr-api/
-COPY --chown=10001:10001 core/ core/
+COPY --chown=10001:10001 core/db-core/ core/db-core/
 
 USER 10001:10001
 WORKDIR /srv/sentinel/apps/aipcsr-api
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
-CMD ["sh", "-c", "cd /srv/sentinel/core/db-core && alembic upgrade head && cd /srv/sentinel/apps/aipcsr-api && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips \"${FORWARDED_ALLOW_IPS:-172.16.0.0/12}\""]

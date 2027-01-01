@@ -1,0 +1,17 @@
+# HTTP-only ACME bootstrap config used by infrastructure/deployment/bootstrap_tls.sh
+# before initial Let's Encrypt certificates exist.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${NGINX_SERVER_NAME};
+
+    server_tokens off;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 503 "TLS certificate bootstrap in progress\n";
+    }
+}

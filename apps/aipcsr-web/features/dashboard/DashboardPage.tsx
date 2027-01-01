@@ -36,25 +36,36 @@ export const DashboardPage: React.FC = () => {
   const [dashboardData, setDashboardData] = useState<DashboardMetrics | null>(null);
   const [allVulnerabilities, setAllVulnerabilities] = useState<Vulnerability[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [partialError, setPartialError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
-    try {
-      const [scansRes, reposRes, metricsRes, vulnsRes] = await Promise.all([
-        apiClient.get<Scan[]>('/scan/list'),
-        apiClient.get<Repository[]>('/repository/list'),
-        apiClient.get<DashboardMetrics>('/dashboard/metrics'),
-        apiClient.get<Vulnerability[]>('/report/vulnerabilities/list'),
-      ]);
-      setScans(scansRes.data);
-      setRepositories(reposRes.data);
-      setDashboardData(metricsRes.data);
-      setAllVulnerabilities(vulnsRes.data);
+    const results = await Promise.allSettled([
+      apiClient.get<Scan[]>('/scan/list'),
+      apiClient.get<Repository[]>('/repository/list'),
+      apiClient.get<DashboardMetrics>('/dashboard/metrics'),
+      apiClient.get<Vulnerability[]>('/report/vulnerabilities/list'),
+    ]);
+    const labels = ['scans', 'repositories', 'metrics', 'findings'];
+    const failed: string[] = [];
+
+    if (results[0].status === 'fulfilled') setScans(results[0].value.data);
+    else failed.push(labels[0]);
+    if (results[1].status === 'fulfilled') setRepositories(results[1].value.data);
+    else failed.push(labels[1]);
+    if (results[2].status === 'fulfilled') setDashboardData(results[2].value.data);
+    else failed.push(labels[2]);
+    if (results[3].status === 'fulfilled') setAllVulnerabilities(results[3].value.data);
+    else failed.push(labels[3]);
+
+    if (failed.length === results.length) {
+      const firstErr = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      setError(mapApiError(firstErr?.reason));
+      setPartialError(null);
+    } else {
       setError(null);
-    } catch (err) {
-      setError(mapApiError(err));
-    } finally {
-      setLoading(false);
+      setPartialError(failed.length ? `Could not load ${failed.join(', ')}. Showing available data.` : null);
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -92,6 +103,21 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {partialError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-lg border border-sentinel-warning/40 bg-sentinel-warning-subtle text-[13px] text-sentinel-text-primary"
+        >
+          <span>{partialError}</span>
+          <button
+            type="button"
+            onClick={fetchData}
+            className="text-[12px] font-medium text-sentinel-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sentinel-accent rounded"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {/* Row 1 — KPI Strip */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <MetricCard

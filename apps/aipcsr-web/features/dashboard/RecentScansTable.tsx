@@ -50,7 +50,14 @@ export const RecentScansTable: React.FC<RecentScansTableProps> = ({ scans }) => 
             {displayScans.map((scan) => (
               <tr
                 key={scan.id}
-                className="hover:bg-sentinel-elevated transition-colors duration-100 cursor-pointer"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    router.push(`/scans/${scan.id}`);
+                  }
+                }}
+                className="hover:bg-sentinel-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sentinel-accent transition-colors duration-100 cursor-pointer"
                 onClick={() => router.push(`/scans/${scan.id}`)}
               >
                 <td className="px-3 py-2.5">

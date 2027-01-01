@@ -4,11 +4,19 @@ import sys
 from celery import shared_task
 
 root = Path(__file__).resolve().parents[3]
-for relative in ("apps/aipcsr-api", "core/db-core"):
+for relative in ("apps/aipcsr-api", "core/db-core", "core/observability"):
     sys.path.insert(0, str(root / relative))
 
 
-@shared_task
+def _get_logger():
+    try:
+        from logger import StructuredLogger
+        return StructuredLogger("sentinelai.worker.integration")
+    except ImportError:
+        return None
+
+
+@shared_task(soft_time_limit=120, time_limit=150)
 def dispatch_received_webhooks() -> dict:
     from session import SessionLocal
     from app.models.integration import WebhookDelivery, GitHubIntegration
@@ -16,11 +24,12 @@ def dispatch_received_webhooks() -> dict:
     from app.models.repository import Repository
     from tasks.scan_task import scan_repository
     db = SessionLocal()
+    logger = _get_logger()
     queued = 0
     try:
         records = db.query(WebhookDelivery).filter(
             WebhookDelivery.status == "received", WebhookDelivery.scan_id.isnot(None)
-        ).with_for_update(skip_locked=True).limit(100).all()
+        ).order_by(WebhookDelivery.created_at.asc()).with_for_update(skip_locked=True).limit(100).all()
         for record in records:
             integration = db.get(GitHubIntegration, record.integration_id)
             scan = db.get(Scan, record.scan_id)
@@ -33,7 +42,14 @@ def dispatch_received_webhooks() -> dict:
                 continue
             try:
                 scan_repository.delay(scan.id, repository.url)
-            except Exception:
+            except Exception as exc:
+                if logger:
+                    logger.log_error(
+                        "webhook_dispatch_failed",
+                        delivery_id=record.delivery_id,
+                        scan_id=scan.id,
+                        error_type=type(exc).__name__,
+                    )
                 record.error_message = "Scan dispatch unavailable; the periodic dispatcher will retry"
                 continue
             record.status = "queued"

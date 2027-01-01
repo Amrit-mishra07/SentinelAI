@@ -9,7 +9,6 @@ export const SeverityBars: React.FC<SeverityBarsProps> = ({ data }) => {
   const [mounted, setMounted] = useState(false);
   
   const total = data.critical + data.high + data.medium + data.low;
-  const max = Math.max(data.critical, data.high, data.medium, data.low);
   
   useEffect(() => {
     // Slight delay to trigger animation after mount
@@ -63,7 +62,7 @@ export const SeverityBars: React.FC<SeverityBarsProps> = ({ data }) => {
             </div>
 
             {/* Tooltip on hover */}
-            <div className="absolute opacity-0 group-hover:opacity-100 transition-opacity duration-200 -top-8 left-1/2 transform -translate-x-1/2 bg-sentinel-elevated text-white text-[11px] py-1 px-2 rounded pointer-events-none whitespace-nowrap z-10 border border-sentinel-border shadow-lg">
+            <div className="absolute opacity-0 group-hover:opacity-100 transition-opacity duration-200 -top-8 left-1/2 transform -translate-x-1/2 bg-sentinel-elevated text-sentinel-text-primary text-[11px] py-1 px-2 rounded pointer-events-none whitespace-nowrap z-10 border border-sentinel-border shadow-lg">
               {row.value} ({((row.value / total) * 100).toFixed(1)}%)
             </div>
           </div>

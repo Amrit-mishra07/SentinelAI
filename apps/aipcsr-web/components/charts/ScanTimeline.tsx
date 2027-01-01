@@ -31,6 +31,14 @@ export const ScanTimeline: React.FC<ScanTimelineProps> = ({ data }) => {
     return SEVERITY_COLORS[severity];
   };
 
+  const parseTimelineDate = (value: string) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      const [y, m, d] = value.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+    return new Date(value);
+  };
+
   return (
     <div className="w-full relative py-2">
       <div className="flex items-end justify-between h-[120px] w-full gap-1">
@@ -40,7 +48,15 @@ export const ScanTimeline: React.FC<ScanTimelineProps> = ({ data }) => {
           const minHeight = 4;
           const height = Math.max(minHeight, (heightPct / 100) * 120);
           
-          return (
+          const parseTimelineDate = (value: string) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      const [y, m, d] = value.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+    return new Date(value);
+  };
+
+  return (
             <div 
               key={i}
               className="flex-1 flex flex-col justify-end group relative cursor-pointer"
@@ -57,9 +73,9 @@ export const ScanTimeline: React.FC<ScanTimelineProps> = ({ data }) => {
               
               {/* Tooltip */}
               {hoveredIndex === i && (
-                <div className="absolute -top-14 left-1/2 -translate-x-1/2 z-20 bg-sentinel-elevated text-sentinel-text-primary text-[11px] py-1.5 px-3 rounded shadow-xl border border-sentinel-border pointer-events-none whitespace-nowrap animate-slide-in-right" style={{ animationDuration: '0.15s' }}>
-                  <div className="font-medium text-white mb-0.5">
-                    {new Date(day.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                <div className="absolute -top-14 left-1/2 -translate-x-1/2 z-20 bg-sentinel-elevated text-sentinel-text-primary text-[11px] py-1.5 px-3 rounded shadow-xl border border-sentinel-border pointer-events-none whitespace-nowrap">
+                  <div className="font-medium text-sentinel-text-primary mb-0.5">
+                    {parseTimelineDate(day.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                   </div>
                   <div className="text-sentinel-text-secondary">
                     {day.count} {day.count === 1 ? 'scan' : 'scans'}
@@ -79,7 +95,7 @@ export const ScanTimeline: React.FC<ScanTimelineProps> = ({ data }) => {
       <div className="flex justify-between mt-3 text-[10px] text-sentinel-text-tertiary">
         {paddedData.filter((_, i) => i % 5 === 0 || i === paddedData.length - 1).map((day, i) => (
           <div key={i}>
-            {new Date(day.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+            {parseTimelineDate(day.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
           </div>
         ))}
       </div>

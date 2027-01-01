@@ -53,8 +53,9 @@ export function formatDuration(startIso: string, endIso: string | null): string 
   if (!startIso || !endIso) return '—';
   const start = parseApiDate(startIso).getTime();
   const end = parseApiDate(endIso).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return '—';
   const diffSecs = Math.floor((end - start) / 1000);
-  
+
   if (diffSecs < 60) return `${diffSecs}s`;
   const m = Math.floor(diffSecs / 60);
   const s = diffSecs % 60;

@@ -31,7 +31,7 @@ export const RiskGauge: React.FC<RiskGaugeProps> = ({ score }) => {
   return (
     <div className="flex flex-col items-center">
       <div className="relative" style={{ width: size, height: size / 2 }}>
-        <svg width={size} height={size / 2} className="overflow-visible">
+        <svg width={size} height={size / 2} className="overflow-visible" role="img" aria-label={`Risk score ${score} out of 100 (${getRiskLabel(score)})`}>
           {/* Background Arc */}
           <path
             d={`M ${strokeWidth/2} ${size/2} A ${radius} ${radius} 0 0 1 ${size - strokeWidth/2} ${size/2}`}

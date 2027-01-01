@@ -9,6 +9,7 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { formatRelative } from '../../lib/formatters';
+import { isValidGitHubRepoUrl } from '../../lib/finding-meta';
 import { ConnectRepoModal } from './ConnectRepoModal';
 import { useToast } from '../../hooks/useToast';
 import { apiClient } from '../../lib/api-client';
@@ -127,6 +128,13 @@ export const RepositoriesPage: React.FC = () => {
                           </span>
                           <Badge variant={repo.last_scan_severity} size="sm" />
                         </div>
+                      ) : repo.last_scan_at ? (
+                        <div className="flex items-center gap-2">
+                          <span className="text-[12px] font-medium tabular-nums text-sentinel-text-primary">
+                            {repo.total_vulnerabilities ?? 0}
+                          </span>
+                          <Badge variant="clean" size="sm" />
+                        </div>
                       ) : (
                         <span className="text-sentinel-text-tertiary text-[12px]">—</span>
                       )}
@@ -137,7 +145,14 @@ export const RepositoriesPage: React.FC = () => {
                           variant="secondary"
                           size="sm"
                           leftIcon={<ExternalLink className="w-3 h-3" />}
-                          onClick={() => window.open(repo.url, '_blank', 'noopener,noreferrer')}
+                          disabled={!isValidGitHubRepoUrl(repo.url)}
+                          onClick={() => {
+                            if (isValidGitHubRepoUrl(repo.url)) {
+                              window.open(repo.url.trim(), '_blank', 'noopener,noreferrer');
+                            } else {
+                              toast.error('Repository URL is not a valid HTTPS GitHub link.');
+                            }
+                          }}
                         >
                           View on GitHub
                         </Button>

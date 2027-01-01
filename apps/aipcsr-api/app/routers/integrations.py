@@ -63,6 +63,9 @@ def list_integrations(user_id: str = Depends(get_current_user), db: Session = De
 def register_integration(repository_id: str, user_id: str = Depends(get_current_user), db: Session = Depends(get_db)):
     """Verify repository administration before generating a per-repository secret."""
     repo = owned_repository(db, repository_id, user_id)
+    item = db.query(GitHubIntegration).filter(GitHubIntegration.repository_id == repo.id).first()
+    if item and item.active:
+        raise HTTPException(status_code=409, detail="Webhook is already configured; disconnect before rotating its secret")
     try:
         url = normalize_github_url(repo.url)
         token = get_github_token(db.get(User, user_id), db)
@@ -82,9 +85,6 @@ def register_integration(repository_id: str, user_id: str = Depends(get_current_
         encrypted = encrypt_secret(secret)
     except (requests.RequestException, ValueError, TypeError) as exc:
         raise HTTPException(status_code=503, detail="GitHub connection could not be verified; check server encryption and integration settings") from exc
-    item = db.query(GitHubIntegration).filter(GitHubIntegration.repository_id == repo.id).first()
-    if item and item.active:
-        raise HTTPException(status_code=409, detail="Webhook is already configured; disconnect before rotating its secret")
     if item:
         item.active = True
         item.external_repository_id = str(details["id"])
@@ -94,7 +94,11 @@ def register_integration(repository_id: str, user_id: str = Depends(get_current_
         item = GitHubIntegration(id=str(uuid.uuid4()), repository_id=repo.id,
                                  external_repository_id=str(details["id"]), webhook_secret=encrypted, active=True)
         db.add(item)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Webhook is already configured; disconnect before rotating its secret") from exc
     db.refresh(item)
     return {**integration_response(item), "webhook_secret": secret,
             "instructions": "Add this URL and secret in GitHub repository Settings > Webhooks; select application/json and push/pull_request events."}
@@ -156,6 +160,8 @@ async def receive_webhook(integration_id: str, request: Request, db: Session = D
         secret = get_secret(integration.webhook_secret)
     except ValueError as exc:
         raise HTTPException(status_code=503, detail="Webhook credential cannot be decrypted") from exc
+    if not secret:
+        raise HTTPException(status_code=503, detail="Webhook credential is not configured")
     expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     if not re.fullmatch(r"sha256=[0-9a-f]{64}", signature) or not hmac.compare_digest(signature, expected):
         raise HTTPException(status_code=403, detail="Invalid webhook signature")
@@ -175,10 +181,13 @@ async def receive_webhook(integration_id: str, request: Request, db: Session = D
             or str(payload_repo.get("full_name", "")).lower() != repo.url.split("github.com/")[-1].lower()):
         raise HTTPException(status_code=403, detail="Webhook repository identity did not match the verified integration")
     digest = hashlib.sha256(body).hexdigest()
-    previous = db.query(WebhookDelivery).filter(or_(
-        WebhookDelivery.delivery_id == delivery_id,
-        (WebhookDelivery.integration_id == integration.id) & (WebhookDelivery.payload_digest == digest)
-    )).first()
+    previous = db.query(WebhookDelivery).filter(
+        WebhookDelivery.integration_id == integration.id,
+        or_(
+            WebhookDelivery.delivery_id == delivery_id,
+            WebhookDelivery.payload_digest == digest,
+        ),
+    ).first()
     if previous:
         return {"status": "duplicate", "delivery_status": previous.status, "scan_id": previous.scan_id}
     event = request.headers.get("X-GitHub-Event", "")
@@ -262,7 +271,7 @@ def oauth_callback(state: str, code: str | None = None, error: str | None = None
             headers={"Accept": "application/json"},
             data={"client_id": settings.GITHUB_CLIENT_ID, "client_secret": settings.GITHUB_CLIENT_SECRET,
                   "code": code, "redirect_uri": settings.GITHUB_OAUTH_REDIRECT_URL,
-                  "code_verifier": get_secret(record.code_verifier)}, timeout=15)
+                  "code_verifier": get_secret(record.code_verifier)}, timeout=15, allow_redirects=False)
         token_response.raise_for_status()
         data = token_response.json()
         user = db.get(User, record.user_id)

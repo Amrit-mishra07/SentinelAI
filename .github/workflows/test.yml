@@ -73,6 +73,10 @@ jobs:
         env:
           PYTHONPATH: apps/aipcsr-api:core/db-core
         run: python -m alembic -c core/db-core/alembic.ini upgrade head
+      - name: Audit Python dependencies (advisory)
+        run: |
+          python -m pip install pip-audit
+          python -m pip_audit -r apps/aipcsr-worker/requirements.txt --strict || echo "::warning::pip-audit reported advisories"
 
   frontend:
     runs-on: ubuntu-latest
@@ -123,3 +127,33 @@ jobs:
             sleep 1
           done
           exit 1
+      - name: Validate production Compose config and Nginx template syntax
+        env:
+          DATABASE_URL: postgresql://ci:ci-only-pass@db:5432/sentinel_ci
+          POSTGRES_PASSWORD: ci-only-db-password
+          REDIS_PASSWORD: ci-only-redis-password
+          JWT_SECRET: ci-only-jwt-secret-placeholder-0123456789abcdef
+          SECRETS_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          SCANNER_SERVICE_TOKEN: ci-only-scanner-token-0123456789abcdef
+          CORS_ORIGINS: '["https://app.example.com"]'
+          PUBLIC_BASE_URL: https://app.example.com
+          NGINX_SERVER_NAME: app.example.com
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.prod.yml config --quiet
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          mkdir -p "$tmpdir/conf/live/app.example.com" "$tmpdir/www"
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 \
+            -subj "/CN=app.example.com" \
+            -keyout "$tmpdir/conf/live/app.example.com/privkey.pem" \
+            -out "$tmpdir/conf/live/app.example.com/fullchain.pem"
+          docker run --rm --network none \
+            --add-host api:127.0.0.1 --add-host web:127.0.0.1 \
+            -e NGINX_SERVER_NAME=app.example.com \
+            -e NGINX_ENVSUBST_FILTER='^NGINX_' \
+            -v "$PWD/infrastructure/nginx/nginx.prod.conf.template:/etc/nginx/templates/default.conf.template:ro" \
+            -v "$tmpdir/conf:/etc/letsencrypt:ro" \
+            -v "$tmpdir/www:/var/www/certbot:ro" \
+            nginx:stable-alpine \
+            sh -c '/docker-entrypoint.d/20-envsubst-on-templates.sh && nginx -t'

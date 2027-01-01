@@ -20,3 +20,8 @@ test('durations remain correct across legacy and zoned API timestamps', () => {
 test('a new UTC scan is shown as just now in a non-UTC browser', () => {
   assert.equal(formatRelative(new Date().toISOString().replace(/Z$/, '')), 'just now');
 });
+
+test('formatDuration returns placeholder for invalid or inverted timestamps', () => {
+  assert.equal(formatDuration('not-a-date', '2026-10-28T10:01:30Z'), '—');
+  assert.equal(formatDuration('2026-10-28T10:02:00Z', '2026-10-28T10:01:00Z'), '—');
+});

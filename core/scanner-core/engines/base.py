@@ -19,6 +19,24 @@ def has_sources(repository: str, extensions: tuple[str, ...]) -> bool:
     return False
 
 
+def _rewrite_path_arg(arg: str, source_prefix: str, target_prefix: str) -> str:
+    if arg == source_prefix:
+        return target_prefix
+    if arg.startswith(source_prefix + os.sep):
+        return target_prefix + arg[len(source_prefix):]
+    return arg
+
+
+def _scanner_timeout() -> int:
+    try:
+        value = int(os.getenv("SCANNER_TIMEOUT_SECONDS", "300"))
+    except ValueError as exc:
+        raise RuntimeError("SCANNER_TIMEOUT_SECONDS must be a positive integer") from exc
+    if value <= 0:
+        raise RuntimeError("SCANNER_TIMEOUT_SECONDS must be a positive integer")
+    return value
+
+
 def run_scanner(command: list[str], repository: str) -> subprocess.CompletedProcess:
     """Fail closed unless sandboxed; process mode is for trusted local fixtures only."""
     repository = str(Path(repository).resolve(strict=True))
@@ -45,7 +63,11 @@ def run_scanner(command: list[str], repository: str) -> subprocess.CompletedProc
                      "--chdir", "/scan", "--clearenv"])
         for key, value in environment.items():
             args.extend(["--setenv", key, value])
-        command = [c.replace(repository, "/scan").replace(str(CONFIG_DIR), "/config") for c in command]
+        config_dir = str(CONFIG_DIR)
+        command = [
+            _rewrite_path_arg(_rewrite_path_arg(c, repository, "/scan"), config_dir, "/config")
+            for c in command
+        ]
         command = [*args, "--", *command]
     elif mode == "container":
         if os.getenv("SCANNER_SERVICE_PROCESS") != "1":
@@ -56,14 +78,18 @@ def run_scanner(command: list[str], repository: str) -> subprocess.CompletedProc
     if not limiter:
         raise RuntimeError("Scanner resource limiter unavailable; install util-linux")
     command = [limiter, "--as=3221225472", "--fsize=8388608", "--core=0", "--", *command]
+    timeout = _scanner_timeout()
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         process = subprocess.Popen(command, cwd=repository, env=environment, stdout=stdout, stderr=stderr,
                                    start_new_session=True)
         try:
-            process.wait(timeout=int(os.getenv("SCANNER_TIMEOUT_SECONDS", "300")))
+            process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             # Kill the complete process group, including scanner child processes.
-            os.killpg(process.pid, signal.SIGKILL)
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             process.wait()
             raise
         stdout.seek(0)

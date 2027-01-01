@@ -29,10 +29,11 @@ export const Toast: React.FC<ToastProps> = ({ toast, onDismiss }) => {
       animate={{ opacity: 1, x: 0, scale: 1 }}
       exit={{ opacity: 0, x: 20, scale: 0.95 }}
       transition={{ duration: 0.2 }}
+      role={toast.type === 'error' ? 'alert' : 'status'}
       className={cn(
         "flex items-start w-full max-w-sm glass pointer-events-auto",
         "border shadow-xl rounded-xl p-4 overflow-hidden relative",
-        toast.type === 'error' ? 'border-sentinel-critical/30 shadow-[0_4px_30px_rgba(248,81,73,0.15)]' : 'border-white/10'
+        toast.type === 'error' ? 'border-sentinel-critical/30 shadow-[0_4px_30px_rgba(248,81,73,0.15)]' : 'border-sentinel-border'
       )}
     >
       <div className="flex-shrink-0 mt-0.5">
@@ -45,7 +46,7 @@ export const Toast: React.FC<ToastProps> = ({ toast, onDismiss }) => {
       </div>
       <div className="ml-4 flex-shrink-0 flex">
         <button
-          className="bg-transparent rounded-md inline-flex text-sentinel-text-secondary hover:text-white focus:outline-none focus:ring-2 focus:ring-sentinel-accent transition-colors"
+          className="bg-transparent rounded-md inline-flex text-sentinel-text-secondary hover:text-sentinel-text-primary focus:outline-none focus:ring-2 focus:ring-sentinel-accent transition-colors"
           onClick={() => onDismiss(toast.id)}
         >
           <span className="sr-only">Close</span>

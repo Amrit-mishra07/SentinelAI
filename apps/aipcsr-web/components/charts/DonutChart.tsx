@@ -37,7 +37,7 @@ export const DonutChart: React.FC<DonutChartProps> = ({ data }) => {
   return (
     <div className="flex flex-col items-center justify-center w-full">
       <div className="relative" style={{ width: size, height: size }}>
-        <svg width={size} height={size} className="-rotate-90 transform">
+        <svg width={size} height={size} className="-rotate-90 transform" role="img" aria-label={`Severity distribution chart: ${data.critical} critical, ${data.high} high, ${data.medium} medium, ${data.low} low`}>
           {/* Background Ring */}
           <circle
             cx={size / 2}
@@ -49,7 +49,7 @@ export const DonutChart: React.FC<DonutChartProps> = ({ data }) => {
           />
           
           {/* Data Segments */}
-          {total > 0 && segments.map((segment, i) => (
+          {total > 0 && segments.map((segment) => (
             <circle
               key={segment.label}
               cx={size / 2}

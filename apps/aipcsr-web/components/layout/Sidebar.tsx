@@ -46,7 +46,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ is
         aria-label="Primary navigation"
         className={cn(
           'fixed top-0 left-0 z-50 h-full w-[220px] bg-sentinel-panel border-r border-sentinel-border transform transition-transform duration-200 ease-out md:translate-x-0 flex flex-col no-print',
-          isOpen ? 'translate-x-0' : '-translate-x-full'
+          isOpen ? 'translate-x-0 visible pointer-events-auto' : '-translate-x-full invisible pointer-events-none md:visible md:pointer-events-auto'
         )}
       >
         <div className="flex items-center h-14 px-5 border-b border-sentinel-border-muted">

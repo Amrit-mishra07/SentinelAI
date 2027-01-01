@@ -101,6 +101,24 @@ export function PatchesPage() {
           <div className="h-16 bg-sentinel-panel border border-sentinel-border rounded-lg" />
           <div className="h-16 bg-sentinel-panel border border-sentinel-border rounded-lg" />
         </div>
+      ) : vulnerabilities.length === 0 ? (
+        <div className="p-8 rounded-lg border border-sentinel-border bg-sentinel-panel text-center space-y-1.5">
+          <p className="text-[14px] font-medium text-sentinel-text-primary">No AI patch suggestions yet</p>
+          <p className="text-[13px] text-sentinel-text-secondary">
+            Complete a scan with an AI provider configured to review suggested diffs and open draft pull requests.
+          </p>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="p-6 rounded-lg border border-sentinel-border bg-sentinel-panel text-[13px] text-sentinel-text-secondary flex flex-wrap items-center justify-between gap-3">
+          <span>No {tabs.find((t) => t.value === filter)?.label.toLowerCase()} patch suggestions.</span>
+          <button
+            type="button"
+            onClick={() => setFilter('all')}
+            className="text-[12px] font-medium text-sentinel-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sentinel-accent rounded"
+          >
+            Show all
+          </button>
+        </div>
       ) : (
         <VulnerabilityList
           key={filter}

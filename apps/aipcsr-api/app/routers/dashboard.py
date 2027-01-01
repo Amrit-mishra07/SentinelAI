@@ -46,43 +46,46 @@ async def get_dashboard_metrics(user_id: str = Depends(get_current_user), db: Se
     ).scalar() or 0
     patched_percentage = int((total_patches / total_vulns * 100)) if total_vulns > 0 else 0
 
-    # 6. Timeline (last 30 days)
+    # 6. Timeline (last 30 days) — aggregated in two queries (no N+1 loop)
+    severity_rank = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+    start_date = today - timedelta(days=29)
+    start_dt = datetime.combine(start_date, datetime.min.time())
+
+    scan_rows = (
+        db.query(func.date(Scan.created_at), func.count(Scan.id))
+        .join(Repository, Scan.repository_id == Repository.id)
+        .filter(Repository.owner_id == user_id, Scan.created_at >= start_dt)
+        .group_by(func.date(Scan.created_at))
+        .all()
+    )
+    scans_by_day = {str(day)[:10]: count for day, count in scan_rows if day is not None}
+
+    vuln_rows = (
+        db.query(func.date(Vulnerability.created_at), Vulnerability.severity)
+        .join(Report, Vulnerability.report_id == Report.id)
+        .join(Scan, Report.scan_id == Scan.id)
+        .join(Repository, Scan.repository_id == Repository.id)
+        .filter(Repository.owner_id == user_id, Vulnerability.created_at >= start_dt)
+        .group_by(func.date(Vulnerability.created_at), Vulnerability.severity)
+        .all()
+    )
+    highest_by_day: dict[str, str] = {}
+    for day, sev in vuln_rows:
+        if day is None or sev is None:
+            continue
+        day_key = str(day)[:10]
+        sev_str = str(getattr(sev, "value", sev)).lower()
+        current = highest_by_day.get(day_key)
+        if severity_rank.get(sev_str, 0) > severity_rank.get(current or "", 0):
+            highest_by_day[day_key] = sev_str
+
     timeline = []
     for i in range(29, -1, -1):
-        date = (datetime.utcnow() - timedelta(days=i)).date()
-        date_str = date.isoformat()
-        
-        day_scans = db.query(func.count(Scan.id)).join(Repository, Scan.repository_id == Repository.id).filter(
-            Repository.owner_id == user_id,
-            func.date(Scan.created_at) == date
-        ).scalar() or 0
-        
-        day_vulns = db.query(func.count(Vulnerability.id)).join(Report, Vulnerability.report_id == Report.id).join(Scan, Report.scan_id == Scan.id).join(Repository, Scan.repository_id == Repository.id).filter(
-            Repository.owner_id == user_id,
-            func.date(Vulnerability.created_at) == date
-        ).scalar() or 0
-        
-        # Get highest severity for this day
-        day_highest_severity = None
-        if day_vulns > 0:
-            day_v_list = db.query(Vulnerability.severity).join(Report, Vulnerability.report_id == Report.id).join(Scan, Report.scan_id == Scan.id).join(Repository, Scan.repository_id == Repository.id).filter(
-                Repository.owner_id == user_id,
-                func.date(Vulnerability.created_at) == date
-            ).all()
-            day_sevs = [v[0].lower() for v in day_v_list]
-            if "critical" in day_sevs:
-                day_highest_severity = "critical"
-            elif "high" in day_sevs:
-                day_highest_severity = "high"
-            elif "medium" in day_sevs:
-                day_highest_severity = "medium"
-            elif "low" in day_sevs:
-                day_highest_severity = "low"
-
+        date_str = (today - timedelta(days=i)).isoformat()
         timeline.append({
             "date": date_str,
-            "count": day_scans,
-            "severity": day_highest_severity
+            "count": scans_by_day.get(date_str, 0),
+            "severity": highest_by_day.get(date_str),
         })
 
     # Calculate trends compared to yesterday

@@ -49,30 +49,34 @@ def extract_sources(archive, directory: Path) -> None:
                     remaining -= len(chunk)
 
 
+def _analyze_locked(archive) -> dict:
+    if os.getenv("SCANNER_SERVICE_PROCESS") != "1":
+        raise HTTPException(status_code=503, detail="Scanner container mode is not configured")
+    with tempfile.TemporaryDirectory(prefix="source_") as directory:
+        path = Path(directory)
+        try:
+            extract_sources(archive, path)
+        except (ValueError, tarfile.TarError, OSError) as error:
+            raise HTTPException(status_code=422, detail="Invalid or oversized source archive") from error
+        result = ScannerOrchestrator().scan(directory)
+        for finding in result["vulnerabilities"]:
+            candidate = Path(finding["file"])
+            if not candidate.is_absolute():
+                candidate = path / candidate
+            try:
+                finding["file"] = candidate.resolve().relative_to(path.resolve()).as_posix()
+            except ValueError as error:
+                raise HTTPException(status_code=500, detail="Scanner returned an invalid source path") from error
+        result["repository"] = "uploaded-snapshot"
+        result["isolation"] = "private-container"
+        return result
+
+
 def analyze(archive) -> dict:
     if not GATE.acquire(blocking=False):
         raise HTTPException(status_code=429, detail="Scanner capacity is busy; retry later")
     try:
-        if os.getenv("SCANNER_SERVICE_PROCESS") != "1":
-            raise HTTPException(status_code=503, detail="Scanner container mode is not configured")
-        with tempfile.TemporaryDirectory(prefix="source_") as directory:
-            path = Path(directory)
-            try:
-                extract_sources(archive, path)
-            except (ValueError, tarfile.TarError, OSError) as error:
-                raise HTTPException(status_code=422, detail="Invalid or oversized source archive") from error
-            result = ScannerOrchestrator().scan(directory)
-            for finding in result["vulnerabilities"]:
-                candidate = Path(finding["file"])
-                if not candidate.is_absolute():
-                    candidate = path / candidate
-                try:
-                    finding["file"] = candidate.resolve().relative_to(path.resolve()).as_posix()
-                except ValueError as error:
-                    raise HTTPException(status_code=500, detail="Scanner returned an invalid source path") from error
-            result["repository"] = "uploaded-snapshot"
-            result["isolation"] = "private-container"
-            return result
+        return _analyze_locked(archive)
     finally:
         GATE.release()
 
@@ -86,14 +90,23 @@ def health() -> dict:
 async def scan(request: Request) -> dict:
     secret = os.getenv("SCANNER_SERVICE_TOKEN", "")
     provided = request.headers.get("Authorization", "")
-    if not secret or not hmac.compare_digest(provided, "Bearer " + secret):
+    expected = ("Bearer " + secret).encode("utf-8")
+    if not secret or not hmac.compare_digest(provided.encode("utf-8", errors="surrogateescape"), expected):
         raise HTTPException(status_code=403, detail="Scanner authentication failed")
-    size = 0
-    with tempfile.TemporaryFile() as archive:
-        async for chunk in request.stream():
-            size += len(chunk)
-            if size > MAX_BYTES:
-                raise HTTPException(status_code=413, detail="Source archive exceeds 64 MiB")
-            archive.write(chunk)
-        archive.seek(0)
-        return await run_in_threadpool(analyze, archive)
+    if os.getenv("SCANNER_SERVICE_PROCESS") != "1":
+        raise HTTPException(status_code=503, detail="Scanner container mode is not configured")
+    # Acquire capacity gate before buffering up to 64 MiB into /tmp.
+    if not GATE.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Scanner capacity is busy; retry later")
+    try:
+        size = 0
+        with tempfile.TemporaryFile() as archive:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="Source archive exceeds 64 MiB")
+                archive.write(chunk)
+            archive.seek(0)
+            return await run_in_threadpool(_analyze_locked, archive)
+    finally:
+        GATE.release()

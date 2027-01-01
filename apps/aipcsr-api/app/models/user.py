@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Boolean, DateTime, Text
+from sqlalchemy import Column, String, Boolean, DateTime, Integer, Text
 from datetime import datetime
 from app.models.base import Base
 from app.security.passwords import hash_password, verify_password
@@ -10,6 +10,7 @@ class User(Base):
     email = Column(String, unique=True, index=True)
     hashed_password = Column(String)
     is_active = Column(Boolean, default=True)
+    token_version = Column(Integer, default=0, server_default="0", nullable=False)
     github_token = Column(String, nullable=True)
     github_refresh_token = Column(Text, nullable=True)
     github_token_expires_at = Column(DateTime, nullable=True)

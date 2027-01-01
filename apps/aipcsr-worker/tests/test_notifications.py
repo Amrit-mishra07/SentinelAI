@@ -139,3 +139,33 @@ def test_signed_webhook_outbox_recovers_dispatch(outbox, monkeypatch, broker_ava
         delivery = db.get(WebhookDelivery, "d")
         assert delivery.status == ("queued" if broker_available else "received")
     dispatch.assert_called_once_with("s", "https://github.com/owner/repo")
+
+
+def test_smtp_refuses_plaintext_credentials_to_remote_host(outbox, monkeypatch):
+    from app.config.settings import settings
+    factory, smtp = outbox
+    monkeypatch.setattr(settings, "SMTP_USE_TLS", False)
+    monkeypatch.setattr(settings, "SMTP_PORT", 587)
+    monkeypatch.setattr(settings, "SMTP_USERNAME", "user")
+    monkeypatch.setattr(settings, "SMTP_PASSWORD", "pass")
+    identity = create_event(factory)
+    assert task.send_notification.run(identity)["status"] == "failed"
+    smtp.login.assert_not_called()
+    smtp.send_message.assert_not_called()
+
+
+def test_smtp_port_465_uses_implicit_ssl(outbox, monkeypatch):
+    from app.config.settings import settings
+    factory, _ = outbox
+    ssl_smtp = MagicMock()
+    ssl_smtp.__enter__.return_value = ssl_smtp
+    ssl_smtp.send_message.return_value = {}
+    monkeypatch.setattr(settings, "SMTP_PORT", 465)
+    monkeypatch.setattr(settings, "SMTP_USE_TLS", False)
+    monkeypatch.setattr(settings, "SMTP_USERNAME", "user")
+    monkeypatch.setattr(settings, "SMTP_PASSWORD", "pass")
+    monkeypatch.setattr(task.smtplib, "SMTP_SSL", lambda *args, **kwargs: ssl_smtp)
+    identity = create_event(factory)
+    assert task.send_notification.run(identity)["status"] == "sent"
+    ssl_smtp.login.assert_called_once_with("user", "pass")
+    ssl_smtp.send_message.assert_called_once()

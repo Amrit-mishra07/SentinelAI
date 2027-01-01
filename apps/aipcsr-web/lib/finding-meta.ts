@@ -97,6 +97,61 @@ export function getSecurityReview(vuln: Pick<Vulnerability, 'patch_status'>): Se
   }
 }
 
+export interface DraftPrEligibility {
+  eligible: boolean;
+  reason: string | null;
+}
+
 export function isValidGitHubPrUrl(url?: string | null): url is string {
-  return Boolean(url && /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+$/.test(url));
+  return Boolean(url && /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/.test(url));
+}
+
+export function isValidGitHubRepoUrl(url?: string | null): url is string {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com' || parsed.username || parsed.password || parsed.port || parsed.search || parsed.hash) {
+      return false;
+    }
+    const parts = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/');
+    if (parts.length !== 2) return false;
+    const [owner, rawRepo] = parts;
+    const repo = rawRepo.endsWith('.git') ? rawRepo.slice(0, -4) : rawRepo;
+    return (
+      /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(owner) &&
+      /^[A-Za-z0-9_.-]{1,100}$/.test(repo) &&
+      repo !== '.' &&
+      repo !== '..'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function getDraftPrEligibility(
+  vuln: Pick<Vulnerability, 'patch_status' | 'ai_patch' | 'ai_status' | 'file_path' | 'source_sha'>,
+  scan?: { status?: string; commit_hash?: string | null }
+): DraftPrEligibility {
+  const activeState = !vuln.patch_status || vuln.patch_status === 'pending' || vuln.patch_status === 'failed';
+  if (!activeState) {
+    return { eligible: false, reason: null };
+  }
+  if (!vuln.ai_patch || vuln.ai_status === 'unavailable' || vuln.ai_status === 'failed') {
+    return { eligible: false, reason: 'A usable AI patch is not available for this finding.' };
+  }
+  const baseName = vuln.file_path.split('/').pop() || vuln.file_path;
+  if (!baseName.endsWith('.py') || baseName === '.py') {
+    return { eligible: false, reason: 'Validated draft PRs currently support Python (.py) files only.' };
+  }
+  if (scan) {
+    if (scan.status && scan.status !== 'completed') {
+      return { eligible: false, reason: 'Wait for the scan to complete before opening a draft PR.' };
+    }
+    if (!scan.commit_hash || !vuln.source_sha || vuln.source_sha !== scan.commit_hash) {
+      return { eligible: false, reason: 'Matching source snapshot for this scan commit is required.' };
+    }
+  } else if (vuln.source_sha === null || vuln.source_sha === '') {
+    return { eligible: false, reason: 'Matching source snapshot is unavailable for this finding.' };
+  }
+  return { eligible: true, reason: null };
 }

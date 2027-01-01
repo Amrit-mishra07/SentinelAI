@@ -2,10 +2,43 @@
 
 import json
 import os
+import re
 import sys
 import time
 
 import requests
+
+_SECRET_PATTERNS = (
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----", re.DOTALL),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
+)
+
+
+def redact_secrets(text: str) -> tuple[str, bool]:
+    """Mask high-confidence credential literals before sending source to OpenAI."""
+    redacted = text
+    changed = False
+    for pattern in _SECRET_PATTERNS:
+        redacted, count = pattern.subn("[REDACTED_SECRET]", redacted)
+        if count:
+            changed = True
+    return redacted, changed
+
+
+def _retry_after_seconds(response: requests.Response, default_delay: float) -> float:
+    headers = getattr(response, "headers", None)
+    raw = headers.get("Retry-After") if hasattr(headers, "get") else None
+    if isinstance(raw, str):
+        try:
+            parsed = float(raw.strip())
+            if parsed >= 0:
+                return min(parsed, 30.0)
+        except ValueError:
+            pass
+    return min(default_delay, 30.0)
 
 # Keep legacy top-level core imports usable while packaged imports remain relative.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "apps", "aipcsr-api")))
@@ -57,10 +90,19 @@ class OpenAIProvider(AIProvider):
         if len(source.encode("utf-8")) > 131072:
             result["error"] = "AI patch unavailable: source exceeds the 128 KiB context limit"
             return result
+        sanitized_source, redacted = redact_secrets(source)
+        raw_context = vulnerability.get("source_context")
         context = {
             key: vulnerability.get(key)
-            for key in ("file", "line", "issue", "severity", "rule_id", "commit_hash", "source_content", "source_context")
+            for key in ("file", "line", "issue", "severity", "rule_id", "commit_hash")
         }
+        context["source_content"] = sanitized_source
+        if raw_context and raw_context != source:
+            sanitized_context, ctx_redacted = redact_secrets(raw_context)
+            context["source_context"] = sanitized_context
+            redacted = redacted or ctx_redacted
+        if redacted:
+            result["redacted"] = True
         request_body = {
             "model": self.model,
             "messages": [
@@ -90,11 +132,12 @@ class OpenAIProvider(AIProvider):
                     headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
                     json=request_body,
                     timeout=(5, self.timeout),
+                    allow_redirects=False,
                 )
                 if response.status_code == 429 or response.status_code >= 500:
                     error = f"OpenAI temporarily unavailable (HTTP {response.status_code})"
                     if attempt < 2:
-                        time.sleep(2 ** attempt)
+                        time.sleep(_retry_after_seconds(response, 2 ** attempt))
                         continue
                     break
                 if response.status_code != 200:

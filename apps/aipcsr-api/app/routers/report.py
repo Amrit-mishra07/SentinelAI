@@ -61,7 +61,8 @@ def vulnerability_response(vuln: Vulnerability, scan: Scan | None = None,
         "line_number": vuln.line_number, "severity": getattr(vuln.severity, "value", vuln.severity),
         "ai_analysis": data.get("analysis"), "ai_patch": data.get("fix"),
         "ai_status": data.get("status"), "ai_provider": data.get("provider"),
-        "ai_model": data.get("model"), "source_sha": data.get("source_sha"),
+        "ai_model": data.get("model"), "prompt_version": data.get("prompt_version"),
+        "source_sha": data.get("source_sha"),
         "validation": data.get("validation"), "ai_error": data.get("error"),
         "pr_url": valid_pr_url(data.get("pr_url")),
         "patch_status": getattr(vuln.patch_status, "value", vuln.patch_status),
@@ -70,8 +71,14 @@ def vulnerability_response(vuln: Vulnerability, scan: Scan | None = None,
 
 
 def report_path(report_id: str) -> Path:
-    # IDs originate in our database, and never become user-controlled paths.
-    return Path(settings.REPORTS_DIR) / f"report_{report_id}.pdf"
+    # IDs originate in our database; validate charset and resolve containment as defense-in-depth.
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", report_id):
+        raise HTTPException(status_code=400, detail="Invalid report path")
+    base_dir = Path(settings.REPORTS_DIR).resolve()
+    candidate = (base_dir / f"report_{report_id}.pdf").resolve()
+    if not candidate.is_relative_to(base_dir):
+        raise HTTPException(status_code=400, detail="Invalid report path")
+    return candidate
 
 
 def owned_scan(db: Session, scan_id: str, user_id: str) -> Scan:
@@ -95,13 +102,33 @@ def owned_vulnerability(db: Session, vuln_id: str, user_id: str) -> Vulnerabilit
 
 
 @router.get("/vulnerabilities/list")
-async def list_vulnerabilities(user_id: str = Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = db.query(Vulnerability, Scan, Repository).join(
+async def list_vulnerabilities(
+    limit: int = Query(500, ge=1, le=2000),
+    offset: int = Query(0, ge=0),
+    has_patch: bool | None = None,
+    patch_status: PatchStatus | None = None,
+    user_id: str = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Vulnerability, Scan, Repository).join(
         Report, Vulnerability.report_id == Report.id
     ).join(Scan, Report.scan_id == Scan.id).join(
         Repository, Scan.repository_id == Repository.id
-    ).filter(Repository.owner_id == user_id).order_by(Vulnerability.created_at.desc()).all()
-    return [vulnerability_response(vuln, scan, repository) for vuln, scan, repository in rows]
+    ).filter(Repository.owner_id == user_id)
+    if patch_status is not None:
+        query = query.filter(Vulnerability.patch_status == patch_status)
+    query = query.order_by(Vulnerability.created_at.desc())
+    if has_patch is None:
+        rows = query.offset(offset).limit(limit).all()
+        return [vulnerability_response(vuln, scan, repository) for vuln, scan, repository in rows]
+    if has_patch:
+        query = query.filter(Vulnerability.ai_patch_code.isnot(None))
+    matched = [
+        vulnerability_response(vuln, scan, repository)
+        for vuln, scan, repository in query.all()
+        if bool(patch_data(vuln.ai_patch_code).get("fix")) == has_patch
+    ]
+    return matched[offset:offset + limit]
 
 
 @router.get("/list/all")
@@ -166,13 +193,7 @@ async def apply_patch(id: str, user_id: str = Depends(get_current_user), db: Ses
     vuln = owned_vulnerability(db, id, user_id)
     report = db.get(Report, vuln.report_id)
     scan = db.get(Scan, report.scan_id)
-    user = db.get(User, user_id)
-    try:
-        token = get_github_token(user, db)
-    except ValueError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
-    if not token or token == "dummy_token":
-        raise HTTPException(status_code=400, detail="Connect a GitHub token in Settings before opening a draft PR")
+    # Validate all local preconditions before refreshing OAuth tokens so 4xx exits never trigger rotation waste.
     data = patch_data(vuln.ai_patch_code)
     if not data.get("fix") or data.get("status") in {"unavailable", "failed"}:
         raise HTTPException(status_code=400, detail="A usable AI patch is not available for this finding")
@@ -181,6 +202,15 @@ async def apply_patch(id: str, user_id: str = Depends(get_current_user), db: Ses
         raise HTTPException(status_code=409, detail="A completed scan with a matching source snapshot is required")
     if Path(vuln.file_path).suffix != ".py":
         raise HTTPException(status_code=400, detail="Validated patch PRs currently support Python source files")
+    if vuln.patch_status not in (PatchStatus.PENDING, PatchStatus.FAILED):
+        raise HTTPException(status_code=409, detail="This patch is already processing, opened, or dismissed")
+    user = db.get(User, user_id)
+    try:
+        token = get_github_token(user, db)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    if not token or token == "dummy_token":
+        raise HTTPException(status_code=400, detail="Connect a GitHub token in Settings before opening a draft PR")
     # Claim the operation atomically; simultaneous requests cannot queue it twice.
     claimed = db.query(Vulnerability).filter(
         Vulnerability.id == vuln.id,

@@ -34,6 +34,7 @@ class TokenPayload(BaseModel):
     sub: str
     exp: datetime
     token_type: str = "access"
+    tv: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -64,6 +65,7 @@ def create_access_token(
         else timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     )
     to_encode.update({"exp": expire, "token_type": "access"})
+    to_encode.setdefault("tv", 0)
     return jwt.encode(
         to_encode,
         settings.JWT_SECRET,
@@ -91,6 +93,7 @@ def create_refresh_token(
         else timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     )
     to_encode.update({"exp": expire, "token_type": "refresh"})
+    to_encode.setdefault("tv", 0)
     return jwt.encode(
         to_encode,
         settings.JWT_SECRET,
@@ -115,6 +118,28 @@ def decode_token(token: str) -> dict:
     )
 
 
+def verify_token_payload(token: str, expected_type: str = "access") -> Optional[dict]:
+    """Validate a token and return its claims dict, or None if invalid."""
+    try:
+        payload = decode_token(token)
+        user_id: Optional[str] = payload.get("sub")
+        token_version = payload.get("tv", 0)
+        if (
+            not isinstance(user_id, str)
+            or not user_id
+            or payload.get("token_type") != expected_type
+            or type(token_version) is not int
+            or token_version < 0
+        ):
+            logger.warning("Token has an invalid subject, token type, or version")
+            return None
+        payload["tv"] = token_version
+        return payload
+    except JWTError as exc:
+        logger.warning("JWT verification failed: %s", exc)
+        return None
+
+
 def verify_token(token: str, expected_type: str = "access") -> Optional[str]:
     """Validate a token and extract the user id (``sub`` claim).
 
@@ -127,13 +152,5 @@ def verify_token(token: str, expected_type: str = "access") -> Optional[str]:
         The ``sub`` (user id) string, or ``None`` if the token is
         invalid / expired / missing a subject claim.
     """
-    try:
-        payload = decode_token(token)
-        user_id: Optional[str] = payload.get("sub")
-        if not isinstance(user_id, str) or not user_id or payload.get("token_type") != expected_type:
-            logger.warning("Token has an invalid subject or token type")
-            return None
-        return user_id
-    except JWTError as exc:
-        logger.warning("JWT verification failed: %s", exc)
-        return None
+    payload = verify_token_payload(token, expected_type=expected_type)
+    return payload["sub"] if payload is not None else None

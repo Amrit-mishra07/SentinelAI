@@ -1,3 +1,4 @@
+# NOTE: Reference scoring policy schema only; not yet loaded at runtime by the scanner pipeline.
 scoring:
   critical: 10
   high: 7

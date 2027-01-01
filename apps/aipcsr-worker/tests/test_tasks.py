@@ -195,3 +195,44 @@ def test_report_completion_persists_notification_before_dispatch(pipeline, monke
         assert db.query(Report).one().status == "ready"
         assert db.query(NotificationOutbox).one().status == "pending"
     dispatch.assert_called_once()
+
+
+def test_report_path_rejects_traversal_and_render_caps_findings(tmp_path):
+    with pytest.raises(ValueError, match="Invalid report identifier"):
+        report_task._safe_report_path(str(tmp_path), "../escape")
+    findings = [
+        SimpleNamespace(severity="low", rule_id=f"R{i}", file_path="a.py", line_number=i, message="m", ai_patch_code="{}")
+        for i in range(report_task.MAX_PDF_FINDINGS + 5)
+    ]
+    html = report_task.render_report(SimpleNamespace(branch="main", commit_hash="a" * 40),
+                                    SimpleNamespace(name="owner/repo"), findings)
+    assert "5 additional finding(s) were omitted" in html
+
+
+def test_reap_stale_jobs_fails_abandoned_scans_and_patches(pipeline, tmp_path, monkeypatch):
+    from datetime import timedelta, timezone
+    import os
+    from app.models.vulnerability import PatchStatus
+    from tasks import maintenance_task
+    factory, _, _ = pipeline
+    old = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=2)
+    with factory() as db:
+        scan = db.get(Scan, "scan")
+        scan.status = ScanStatus.SCANNING
+        scan.started_at = old
+        db.add(Report(id="rep-stale", scan_id="scan", status="pending"))
+        db.add(Vulnerability(id="vuln-stale", report_id="rep-stale", file_path="a.py", line_number=1,
+                             rule_id="B105", patch_status=PatchStatus.VALIDATING,
+                             ai_patch_code=json.dumps({"validation": {"status": "validating", "started_at": old.isoformat()}})))
+        db.commit()
+    orphan = tmp_path / "sentinel_scan_old"
+    orphan.mkdir()
+    os.utime(orphan, (old.timestamp(), old.timestamp()))
+    monkeypatch.setattr(maintenance_task.tempfile, "gettempdir", lambda: str(tmp_path))
+    result = maintenance_task.reap_stale_jobs.run()
+    assert result == {"reaped_scans": 1, "reaped_patches": 1, "removed_temp_dirs": 1}
+    assert not orphan.exists()
+    with factory() as db:
+        assert db.get(Scan, "scan").status == ScanStatus.FAILED
+        assert db.get(Report, "rep-stale").status == "failed"
+        assert db.get(Vulnerability, "vuln-stale").patch_status == PatchStatus.FAILED
