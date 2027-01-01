@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Plus, FolderGit2, GitBranch, ExternalLink, Play } from 'lucide-react';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { mapApiError } from '../../lib/error-mapper';
 import { Button } from '../../components/ui/Button';
@@ -17,96 +19,138 @@ export const RepositoriesPage: React.FC = () => {
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [scanningId, setScanningId] = useState<string | null>(null);
   const { toast } = useToast();
-  
+  const router = useRouter();
+
   const fetchRepositories = async () => {
     try {
       const response = await apiClient.get('/repository/list');
       setRepositories(response.data);
       setError(null);
-    } catch (error) {
-      setError(mapApiError(error));
+    } catch (err) {
+      setError(mapApiError(err));
     } finally {
       setIsLoading(false);
     }
   };
-  useEffect(() => { void Promise.resolve().then(fetchRepositories); }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(fetchRepositories);
+  }, []);
+
+  const triggerScan = async (repo: Repository) => {
+    if (scanningId) return;
+    setScanningId(repo.id);
+    try {
+      const { data } = await apiClient.post<{ id: string }>('/scan/create', {
+        repository: repo.id,
+        branch: repo.default_branch,
+      });
+      toast.success(`Scan queued for ${repo.name}.`);
+      router.push(`/scans/${data.id}`);
+    } catch (err) {
+      toast.error(mapApiError(err));
+    } finally {
+      setScanningId(null);
+    }
+  };
+
   return (
-    <div className="space-y-6 animate-slide-in-right" style={{ animationDuration: '0.4s' }}>
-      
+    <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold text-sentinel-text-primary">Repositories</h1>
-        
-        <Button 
-          leftIcon={<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>}
+        <div>
+          <h1 className="text-[22px] font-semibold text-sentinel-text-primary tracking-tight">Repositories</h1>
+          <p className="text-[13px] text-sentinel-text-secondary mt-0.5">
+            Connected GitHub repositories and their latest static analysis state.
+          </p>
+        </div>
+
+        <Button
+          leftIcon={<Plus className="w-3.5 h-3.5" />}
           onClick={() => setConnectModalOpen(true)}
         >
           Connect repository
         </Button>
       </div>
 
-      <div className="bg-sentinel-panel border border-sentinel-border rounded-lg overflow-hidden shadow-sm">
-        {error ? (<ErrorState description={error} onRetry={fetchRepositories} />) : isLoading ? (
-          <div className="p-12 text-center text-sentinel-text-secondary">Loading repositories...</div>
+      <div className="bg-sentinel-panel border border-sentinel-border rounded-lg overflow-hidden">
+        {error ? (
+          <ErrorState description={error} onRetry={fetchRepositories} />
+        ) : isLoading ? (
+          <div className="p-4 space-y-2">
+            <div className="h-9 bg-sentinel-elevated rounded" />
+            <div className="h-12 bg-sentinel-elevated rounded" />
+          </div>
         ) : repositories.length === 0 ? (
-          <EmptyState 
-            icon={<svg className="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" /></svg>}
+          <EmptyState
+            icon={<FolderGit2 className="w-10 h-10 text-sentinel-text-tertiary" strokeWidth={1.5} />}
             title="No repositories connected"
             description="Connect a GitHub repository to start scanning for vulnerabilities."
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left whitespace-nowrap">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Connected repositories table">
+            <table className="w-full text-left whitespace-nowrap border-collapse">
+              <caption className="sr-only">Connected GitHub repositories</caption>
               <thead>
-                <tr className="border-b border-sentinel-border text-[14px] font-medium text-sentinel-text-secondary bg-sentinel-base/50">
-                  <th className="px-6 py-4 font-medium">Repository</th>
-                  <th className="px-6 py-4 font-medium">Default Branch</th>
-                  <th className="px-6 py-4 font-medium">Last Scanned</th>
-                  <th className="px-6 py-4 font-medium">Vulns / Risk</th>
-                  <th className="px-6 py-4 font-medium text-right">Actions</th>
+                <tr className="border-b border-sentinel-border-muted text-[11px] uppercase tracking-wider font-medium text-sentinel-text-secondary bg-sentinel-inset">
+                  <th scope="col" className="px-3.5 py-3 xl:px-5">Repository</th>
+                  <th scope="col" className="px-3.5 py-3 xl:px-5">Default Branch</th>
+                  <th scope="col" className="px-3.5 py-3 xl:px-5">Last Scanned</th>
+                  <th scope="col" className="px-3.5 py-3 xl:px-5">Vulns / Risk</th>
+                  <th scope="col" className="px-3.5 py-3 xl:px-5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-sentinel-border-muted">
                 {repositories.map((repo) => (
-                  <tr 
-                    key={repo.id} 
-                    className="border-b border-sentinel-border/50 hover:bg-sentinel-elevated transition-colors"
-                  >
-                    <td className="px-6 py-4">
-                      <div className="flex items-center">
-                        <svg className="w-5 h-5 mr-3 text-sentinel-text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" /></svg>
-                        <span className="font-mono text-[14px] text-sentinel-text-primary">
-                          {repo.name}
-                        </span>
-                      </div>
+                  <tr key={repo.id} className="hover:bg-sentinel-elevated transition-colors duration-100">
+                    <td className="px-3.5 py-3 xl:px-5">
+                      <span className="inline-flex items-center gap-2 font-mono text-[13px] text-sentinel-text-primary max-w-[220px]" title={repo.url}>
+                        <FolderGit2 className="w-4 h-4 shrink-0 text-sentinel-text-tertiary" strokeWidth={1.75} aria-hidden="true" />
+                        <span className="truncate">{repo.name}</span>
+                      </span>
                     </td>
-                    <td className="px-6 py-4 text-[13px] text-sentinel-text-secondary flex items-center">
-                      <svg className="w-3 h-3 mr-1.5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2" /></svg>
-                      {repo.default_branch}
+                    <td className="px-3.5 py-3 xl:px-5 text-[12px] font-mono text-sentinel-text-secondary">
+                      <span className="inline-flex items-center gap-1.5">
+                        <GitBranch className="w-3.5 h-3.5 opacity-70 shrink-0" aria-hidden="true" />
+                        {repo.default_branch}
+                      </span>
                     </td>
-                    <td className="px-6 py-4 text-[13px] text-sentinel-text-secondary">
+                    <td className="px-3.5 py-3 xl:px-5 text-[12px] text-sentinel-text-secondary tabular-nums">
                       {repo.last_scan_at ? formatRelative(repo.last_scan_at) : 'Never'}
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-3.5 py-3 xl:px-5">
                       {repo.last_scan_severity ? (
-                        <div className="flex items-center space-x-2">
-                          <span className="text-[13px] font-medium text-sentinel-text-primary">
-                            {repo.total_vulnerabilities}
+                        <div className="flex items-center gap-2">
+                          <span className="text-[12px] font-medium tabular-nums text-sentinel-text-primary">
+                            {repo.total_vulnerabilities ?? 0}
                           </span>
                           <Badge variant={repo.last_scan_severity} size="sm" />
                         </div>
                       ) : (
-                        <span className="text-sentinel-text-tertiary">—</span>
+                        <span className="text-sentinel-text-tertiary text-[12px]">—</span>
                       )}
                     </td>
-                    <td className="px-6 py-4 text-right">
-                      <Button 
-                        variant="secondary" 
-                        size="sm"
-                        onClick={() => window.open(repo.url, '_blank', 'noopener,noreferrer')}
-                      >
-                        View on GitHub
-                      </Button>
+                    <td className="px-3.5 py-3 xl:px-5 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          leftIcon={<ExternalLink className="w-3 h-3" />}
+                          onClick={() => window.open(repo.url, '_blank', 'noopener,noreferrer')}
+                        >
+                          View on GitHub
+                        </Button>
+                        <Button
+                          size="sm"
+                          loading={scanningId === repo.id}
+                          disabled={!!scanningId}
+                          leftIcon={<Play className="w-3 h-3" />}
+                          onClick={() => triggerScan(repo)}
+                        >
+                          Scan now
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -116,12 +160,12 @@ export const RepositoriesPage: React.FC = () => {
         )}
       </div>
 
-      <ConnectRepoModal 
-        isOpen={connectModalOpen} 
-        onClose={() => setConnectModalOpen(false)} 
+      <ConnectRepoModal
+        isOpen={connectModalOpen}
+        onClose={() => setConnectModalOpen(false)}
         onSuccess={() => {
           fetchRepositories();
-        }} 
+        }}
       />
     </div>
   );

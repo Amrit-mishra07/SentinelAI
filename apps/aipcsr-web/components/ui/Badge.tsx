@@ -1,5 +1,16 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import {
+  AlertOctagon,
+  AlertTriangle,
+  ShieldAlert,
+  Info,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  XCircle,
+  GitPullRequestDraft,
+  MinusCircle,
+} from 'lucide-react';
 import { SeverityLevel, ScanStatus, PatchStatus } from '../../types';
 import { cn } from '../../lib/utils';
 
@@ -10,50 +21,78 @@ export interface BadgeProps {
   className?: string;
 }
 
+const STYLES: Record<string, string> = {
+  critical: 'bg-sentinel-critical-subtle text-sentinel-critical border-sentinel-critical/35',
+  high: 'bg-sentinel-high-subtle text-sentinel-high border-sentinel-high/35',
+  medium: 'bg-sentinel-medium-subtle text-sentinel-medium border-sentinel-medium/35',
+  low: 'bg-sentinel-low-subtle text-sentinel-low border-sentinel-low/35',
+  clean: 'bg-sentinel-passed-subtle text-sentinel-clean border-sentinel-clean/35',
+  scanning: 'bg-sentinel-accent-subtle text-sentinel-scanning border-sentinel-scanning/35',
+  pending: 'bg-sentinel-elevated text-sentinel-text-secondary border-sentinel-border',
+  failed: 'bg-sentinel-critical-subtle text-sentinel-failed border-sentinel-failed/35',
+  completed: 'bg-sentinel-passed-subtle text-sentinel-completed border-sentinel-completed/35',
+  validating: 'bg-sentinel-accent-subtle text-sentinel-scanning border-sentinel-scanning/35',
+  pr_opened: 'bg-sentinel-accent-subtle text-sentinel-accent border-sentinel-accent/35',
+  applied: 'bg-sentinel-passed-subtle text-sentinel-completed border-sentinel-completed/35',
+  rejected: 'bg-sentinel-elevated text-sentinel-text-secondary border-sentinel-border-muted',
+};
+
+const LABELS: Record<string, string> = {
+  pr_opened: 'Draft PR · review required',
+  applied: 'Legacy applied',
+  rejected: 'Dismissed',
+};
+
+function renderIcon(variant: string, pulse?: boolean) {
+  const cls = 'w-3 h-3 shrink-0 mr-1';
+  switch (variant) {
+    case 'critical':
+      return <AlertOctagon className={cls} strokeWidth={1.75} aria-hidden="true" />;
+    case 'high':
+      return <AlertTriangle className={cls} strokeWidth={1.75} aria-hidden="true" />;
+    case 'medium':
+      return <ShieldAlert className={cls} strokeWidth={1.75} aria-hidden="true" />;
+    case 'low':
+      return <Info className={cls} strokeWidth={1.75} aria-hidden="true" />;
+    case 'clean':
+    case 'completed':
+    case 'applied':
+      return <CheckCircle2 className={cls} strokeWidth={1.75} aria-hidden="true" />;
+    case 'scanning':
+    case 'validating':
+      return <Loader2 className={cn(cls, pulse && 'animate-spin')} strokeWidth={1.75} aria-hidden="true" />;
+    case 'failed':
+      return <XCircle className={cls} strokeWidth={1.75} aria-hidden="true" />;
+    case 'pr_opened':
+      return <GitPullRequestDraft className={cls} strokeWidth={1.75} aria-hidden="true" />;
+    case 'rejected':
+      return <MinusCircle className={cls} strokeWidth={1.75} aria-hidden="true" />;
+    default:
+      return <Clock className={cls} strokeWidth={1.75} aria-hidden="true" />;
+  }
+}
+
 export const Badge: React.FC<BadgeProps> = ({ variant, size = 'sm', pulse, className }) => {
-  const styles: Record<string, string> = {
-    critical: 'bg-sentinel-critical/10 text-sentinel-critical border-sentinel-critical/30 shadow-[0_0_10px_rgba(248,81,73,0.1)]',
-    high: 'bg-sentinel-high/10 text-sentinel-high border-sentinel-high/30',
-    medium: 'bg-sentinel-medium/10 text-sentinel-medium border-sentinel-medium/30',
-    low: 'bg-sentinel-low/10 text-sentinel-low border-sentinel-low/30',
-    clean: 'bg-sentinel-clean/10 text-sentinel-clean border-sentinel-clean/30',
-    scanning: 'bg-sentinel-scanning/10 text-sentinel-scanning border-sentinel-scanning/30 shadow-[0_0_10px_rgba(47,129,247,0.1)]',
-    pending: 'bg-sentinel-pending/10 text-sentinel-pending border-sentinel-pending/30',
-    failed: 'bg-sentinel-failed/10 text-sentinel-failed border-sentinel-failed/30',
-    completed: 'bg-sentinel-completed/10 text-sentinel-completed border-sentinel-completed/30',
-    validating: 'bg-sentinel-scanning/10 text-sentinel-scanning border-sentinel-scanning/30',
-    pr_opened: 'bg-sentinel-accent/10 text-sentinel-accent border-sentinel-accent/30',
-    applied: 'bg-sentinel-completed/10 text-sentinel-completed border-sentinel-completed/30',
-    rejected: 'bg-sentinel-text-tertiary/10 text-sentinel-text-secondary border-sentinel-border-muted',
-  };
-
   const sizes = {
-    sm: 'text-[10px] px-2 py-0.5',
-    md: 'text-xs px-2.5 py-1',
+    sm: 'text-[11px] leading-4 px-2 py-0.5',
+    md: 'text-xs leading-4 px-2.5 py-1',
   };
 
-  const badgeColor = styles[variant] || styles.pending;
-  const label = variant === 'pr_opened' ? 'PR opened · review required' : variant === 'applied' ? 'Legacy applied' : variant.charAt(0).toUpperCase() + variant.slice(1);
+  const badgeColor = STYLES[variant] || STYLES.pending;
+  const label = LABELS[variant] || variant.charAt(0).toUpperCase() + variant.slice(1);
 
   return (
-    <motion.span 
-      initial={{ scale: 0.9, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
+    <span
       className={cn(
-        'inline-flex items-center rounded-full border font-medium tracking-wide',
+        'inline-flex items-center rounded-md border font-medium whitespace-nowrap',
         badgeColor,
         sizes[size],
         className
       )}
       aria-label={label}
     >
-      {pulse && (
-        <span className="relative mr-1.5 flex h-1.5 w-1.5">
-          <span className="animate-pulse-dot absolute inline-flex h-1.5 w-1.5 rounded-full bg-current opacity-75"></span>
-          <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-current"></span>
-        </span>
-      )}
+      {renderIcon(variant, pulse)}
       {label}
-    </motion.span>
+    </span>
   );
 };

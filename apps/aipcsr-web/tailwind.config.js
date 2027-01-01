@@ -1,5 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
+  darkMode: 'class',
   content: [
     './app/**/*.{js,ts,jsx,tsx,mdx}',
     './components/**/*.{js,ts,jsx,tsx,mdx}',
@@ -19,18 +20,25 @@ module.exports = {
           'text-secondary': 'var(--color-text-secondary)',
           'text-tertiary': 'var(--color-text-tertiary)',
           accent: 'var(--color-accent)',
+          'accent-subtle': 'var(--color-accent-subtle)',
           'accent-glow': 'var(--color-accent-glow)',
           critical: 'var(--color-critical)',
+          'critical-subtle': 'var(--color-critical-subtle)',
           high: 'var(--color-high)',
+          'high-subtle': 'var(--color-high-subtle)',
           medium: 'var(--color-medium)',
+          'medium-subtle': 'var(--color-medium-subtle)',
           low: 'var(--color-low)',
+          'low-subtle': 'var(--color-low-subtle)',
           clean: 'var(--color-clean)',
+          'passed-subtle': 'var(--color-passed-subtle)',
           scanning: 'var(--color-scanning)',
           pending: 'var(--color-pending)',
           failed: 'var(--color-failed)',
           completed: 'var(--color-completed)',
           warning: 'var(--color-warning)',
-        }
+          'warning-subtle': 'var(--color-warning-subtle)',
+        },
       },
       fontFamily: {
         sans: ['ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
@@ -41,7 +49,7 @@ module.exports = {
         shake: 'shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97) both',
         'pulse-dot': 'pulse-dot 2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
         'count-up': 'count-up 0.5s ease-out forwards',
-        'slide-in-right': 'slide-in-right 0.3s ease-out forwards',
+        'slide-in-right': 'slide-in-right 0.2s cubic-bezier(0.2, 0, 0, 1) forwards',
       },
     },
   },

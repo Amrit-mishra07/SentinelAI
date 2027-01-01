@@ -1,10 +1,8 @@
 import React from 'react';
-import { motion, HTMLMotionProps } from 'framer-motion';
-import { cn } from '../../lib/utils';
 import { Loader2 } from 'lucide-react';
+import { cn } from '../../lib/utils';
 
-export interface ButtonProps extends Omit<HTMLMotionProps<'button'>, 'children'> {
-  children?: React.ReactNode;
+export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
@@ -14,27 +12,26 @@ export interface ButtonProps extends Omit<HTMLMotionProps<'button'>, 'children'>
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant = 'primary', size = 'md', loading, disabled, fullWidth, leftIcon, rightIcon, children, ...props }, ref) => {
-    
+  ({ className, variant = 'primary', size = 'md', loading, disabled, fullWidth, leftIcon, rightIcon, children, type = 'button', ...props }, ref) => {
     const variants = {
-      primary: 'bg-sentinel-accent text-white hover:bg-sentinel-accent/90 border border-transparent shadow-[0_0_15px_rgba(47,129,247,0.3)]',
-      secondary: 'glass text-sentinel-text-primary hover:bg-sentinel-elevated border-sentinel-border shadow-sm',
-      ghost: 'bg-transparent text-sentinel-text-secondary hover:bg-sentinel-elevated hover:text-sentinel-text-primary border-transparent',
-      danger: 'bg-sentinel-critical text-white hover:bg-sentinel-critical/90 border-transparent shadow-[0_0_15px_rgba(248,81,73,0.3)]',
+      primary: 'bg-sentinel-accent text-white hover:brightness-110 border border-transparent',
+      secondary: 'bg-sentinel-elevated text-sentinel-text-primary hover:bg-sentinel-inset border border-sentinel-border',
+      ghost: 'bg-transparent text-sentinel-text-secondary hover:bg-sentinel-elevated hover:text-sentinel-text-primary border border-transparent',
+      danger: 'bg-sentinel-critical text-white hover:brightness-110 border border-transparent',
     };
 
     const sizes = {
       sm: 'h-8 px-3 text-xs',
-      md: 'h-10 px-4 text-sm',
-      lg: 'h-12 px-6 text-base',
+      md: 'h-9 px-3.5 text-[13px]',
+      lg: 'h-10 px-5 text-sm',
     };
 
     return (
-      <motion.button
+      <button
         ref={ref}
-        whileTap={{ scale: disabled || loading ? 1 : 0.97 }}
+        type={type}
         className={cn(
-          'inline-flex items-center justify-center font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sentinel-accent disabled:opacity-50 disabled:cursor-not-allowed rounded-md relative overflow-hidden',
+          'inline-flex items-center justify-center font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sentinel-accent focus-visible:ring-offset-1 focus-visible:ring-offset-sentinel-base disabled:opacity-50 disabled:cursor-not-allowed rounded-md whitespace-nowrap',
           variants[variant],
           sizes[size],
           fullWidth && 'w-full',
@@ -44,17 +41,17 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         {...props}
       >
         {loading ? (
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
         ) : leftIcon ? (
-          <span className="mr-2 flex items-center">{leftIcon}</span>
+          <span className="mr-1.5 flex items-center shrink-0">{leftIcon}</span>
         ) : null}
-        
+
         {children}
-        
+
         {!loading && rightIcon && (
-          <span className="ml-2 flex items-center">{rightIcon}</span>
+          <span className="ml-1.5 flex items-center shrink-0">{rightIcon}</span>
         )}
-      </motion.button>
+      </button>
     );
   }
 );

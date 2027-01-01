@@ -19,7 +19,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
   }, [loading, token, pathname, router]);
 
-  // Do not render shell for login and register pages
   if (pathname === '/login' || pathname === '/register') {
     return <>{children}</>;
   }
@@ -27,20 +26,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   if (loading || !token) {
     return (
       <div className="min-h-screen bg-sentinel-base flex items-center justify-center">
-        <div className="animate-pulse w-8 h-8 rounded-full bg-sentinel-accent"></div>
+        <div className="w-5 h-5 rounded-full border-2 border-sentinel-border border-t-sentinel-accent animate-spin" role="status" aria-label="Loading workspace" />
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen bg-sentinel-base text-sentinel-text-primary overflow-hidden">
+    <div className="flex min-h-screen bg-sentinel-base text-sentinel-text-primary">
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-      
-      <div className="flex-1 flex flex-col min-w-0 transition-all duration-200 md:ml-[220px]">
+
+      <div className="flex-1 flex flex-col min-w-0 md:ml-[220px]">
         <Topbar onMenuClick={() => setSidebarOpen(true)} />
-        
-        <main className="flex-1 overflow-auto py-6 px-4 md:px-8">
-          <div className="w-full max-w-7xl mx-auto">
+
+        <main className="flex-1 py-6 px-4 md:px-6">
+          <div className="w-full max-w-[1440px] mx-auto">
             {children}
           </div>
         </main>
