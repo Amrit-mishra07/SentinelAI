@@ -32,4 +32,6 @@ COPY --chown=10001:10001 core/ core/
 
 USER 10001:10001
 WORKDIR /srv/sentinel/apps/aipcsr-worker
-CMD ["/usr/local/bin/celery", "-A", "celery_app", "worker", "--loglevel=info", "--concurrency=2"]
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD ["sh", "-c", "/usr/local/bin/celery -A celery_app inspect ping -t 5 -d \"celery@$(hostname)\" >/dev/null 2>&1"]
+CMD ["/usr/local/bin/celery", "-A", "celery_app", "worker", "--loglevel=info", "--concurrency=2", "-Q", "scans,ai,default"]

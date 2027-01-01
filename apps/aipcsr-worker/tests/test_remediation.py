@@ -259,3 +259,30 @@ def test_zero_ai_budget_preserves_findings_without_provider_calls(database, monk
         assert data["status"] == "unavailable"
         assert data["fix"] == ""
         assert "budget" in data["error"]
+
+
+def test_rescan_rejects_newly_introduced_vulnerability(monkeypatch):
+    import orchestrator
+    scanner = MagicMock()
+    scanner.scan.side_effect = [
+        {"status": "success", "engines_results": {"bandit": {"status": "success"}},
+         "vulnerabilities": [{"rule_id": "B307", "severity": "medium", "line": 2}]},
+        {"status": "success", "engines_results": {"bandit": {"status": "success"}},
+         "vulnerabilities": [{"rule_id": "B602", "severity": "high", "line": 2}]},
+    ]
+    monkeypatch.setattr(orchestrator, "ScannerOrchestrator", lambda: scanner)
+    with pytest.raises(ValueError, match="new or escalated"):
+        patch_task._rescan_patch("eval(input())\n", "test.py", "B602", original_source=SOURCE)
+
+
+def test_dismissed_vulnerability_is_not_patched_or_overwritten(database, monkeypatch):
+    with database() as db:
+        db.get(Vulnerability, "vuln").patch_status = PatchStatus.REJECTED
+        db.commit()
+    create_pr = MagicMock()
+    monkeypatch.setattr(patch_task, "_draft_pr", create_pr)
+    with pytest.raises(ValueError, match="Dismissed"):
+        patch_task.apply_patch.run("vuln")
+    with database() as db:
+        assert db.get(Vulnerability, "vuln").patch_status == PatchStatus.REJECTED
+    create_pr.assert_not_called()

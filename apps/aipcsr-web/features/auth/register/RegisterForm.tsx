@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Input } from '../../../components/ui/Input';
 import { Button } from '../../../components/ui/Button';
@@ -18,6 +18,15 @@ export const RegisterForm: React.FC = () => {
   
   const router = useRouter();
   const { success, error: toastError } = useToastContext();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+    };
+  }, []);
 
   const handleEmailBlur = () => {
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -45,8 +54,10 @@ export const RegisterForm: React.FC = () => {
     
     if (!password) {
       newErrors.password = 'Password is required';
-    } else if (password.length < 6) {
-      newErrors.password = 'Password must be at least 6 characters';
+    } else if (password.length < 8) {
+      newErrors.password = 'Password must be at least 8 characters';
+    } else if (new TextEncoder().encode(password).length > 72) {
+      newErrors.password = 'Password must be 72 bytes or fewer';
     }
 
     if (!confirmPassword) {
@@ -65,17 +76,19 @@ export const RegisterForm: React.FC = () => {
 
     setLoading(true);
     try {
-      const body = { email, password };
+      const body = { email: email.trim().toLowerCase(), password };
       await apiClient.post('/auth/register', body);
-      
+
       success('Registration successful. Please log in.');
-      setTimeout(() => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = setTimeout(() => {
         router.push('/login');
       }, 1000);
-      
+
     } catch (err: unknown) {
       setShake(true);
-      setTimeout(() => setShake(false), 400);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = setTimeout(() => setShake(false), 400);
       
       const is400 = err instanceof ApiClientError && err.status === 400;
       if (is400) {

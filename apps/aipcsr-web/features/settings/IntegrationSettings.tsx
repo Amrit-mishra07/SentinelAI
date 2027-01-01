@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { GitBranch, AlertTriangle } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { GitBranch, AlertTriangle, Copy, Check } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { apiClient } from '../../lib/api-client';
@@ -40,6 +40,25 @@ export function GitHubConnections({ callbackStatus }: { callbackStatus?: string 
   const [created, setCreated] = useState<CreatedConnection | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [copiedField, setCopiedField] = useState<'url' | 'secret' | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const copyValue = async (value: string, field: 'url' | 'secret') => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      setError('Could not copy to clipboard.');
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -81,9 +100,9 @@ export function GitHubConnections({ callbackStatus }: { callbackStatus?: string 
     setCreated(null);
     try {
       if (active) {
-        await apiClient.delete('/integrations/github/repositories/' + id);
+        await apiClient.delete('/integrations/github/repositories/' + encodeURIComponent(id));
       } else {
-        const { data } = await apiClient.post<CreatedConnection>('/integrations/github/repositories/' + id);
+        const { data } = await apiClient.post<CreatedConnection>('/integrations/github/repositories/' + encodeURIComponent(id));
         setCreated(data);
       }
       await load();
@@ -123,19 +142,43 @@ export function GitHubConnections({ callbackStatus }: { callbackStatus?: string 
           </p>
           <label className="block text-[12px] text-sentinel-text-secondary">
             Payload URL
-            <input
-              readOnly
-              value={created.webhook_url}
-              className="mt-1 w-full bg-sentinel-panel border border-sentinel-border rounded-md p-2 text-[12px] font-mono text-sentinel-text-primary"
-            />
+            <div className="mt-1 flex gap-2">
+              <input
+                readOnly
+                value={created.webhook_url}
+                className="flex-1 min-w-0 bg-sentinel-panel border border-sentinel-border rounded-md p-2 text-[12px] font-mono text-sentinel-text-primary"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                aria-label="Copy webhook payload URL"
+                onClick={() => copyValue(created.webhook_url, 'url')}
+                leftIcon={copiedField === 'url' ? <Check className="w-3.5 h-3.5 text-sentinel-clean" /> : <Copy className="w-3.5 h-3.5" />}
+              >
+                {copiedField === 'url' ? 'Copied' : 'Copy'}
+              </Button>
+            </div>
           </label>
           <label className="block text-[12px] text-sentinel-text-secondary">
             Webhook secret
-            <input
-              readOnly
-              value={created.webhook_secret}
-              className="mt-1 w-full bg-sentinel-panel border border-sentinel-border rounded-md p-2 text-[12px] font-mono text-sentinel-text-primary"
-            />
+            <div className="mt-1 flex gap-2">
+              <input
+                readOnly
+                value={created.webhook_secret}
+                className="flex-1 min-w-0 bg-sentinel-panel border border-sentinel-border rounded-md p-2 text-[12px] font-mono text-sentinel-text-primary"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                aria-label="Copy webhook secret"
+                onClick={() => copyValue(created.webhook_secret, 'secret')}
+                leftIcon={copiedField === 'secret' ? <Check className="w-3.5 h-3.5 text-sentinel-clean" /> : <Copy className="w-3.5 h-3.5" />}
+              >
+                {copiedField === 'secret' ? 'Copied' : 'Copy'}
+              </Button>
+            </div>
           </label>
           <Button size="sm" variant="ghost" onClick={() => setCreated(null)}>
             Hide secret
@@ -245,7 +288,7 @@ export function NotificationSettings() {
     setBusy(true);
     setError(null);
     try {
-      await apiClient.post('/notifications/outbox/' + item.id + '/retry', {
+      await apiClient.post('/notifications/outbox/' + encodeURIComponent(item.id) + '/retry', {
         confirm_duplicate_risk: item.status === 'unknown',
       });
       setConfirmRetry(null);
@@ -321,7 +364,7 @@ export function NotificationSettings() {
             {deliveries.map((item) => (
               <li key={item.id} className="py-2.5 space-y-1.5">
                 <p className="text-[12px] tabular-nums text-sentinel-text-primary">
-                  Scan completed · {item.status} · {item.attempts} attempt(s)
+                  {item.event_type ? item.event_type.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()) : 'Notification'} · {item.status} · {item.attempts} attempt(s)
                 </p>
                 {item.error_message && <p className="text-[11px] text-sentinel-text-secondary">{item.error_message}</p>}
                 {item.status === 'unknown' && confirmRetry === item.id && (

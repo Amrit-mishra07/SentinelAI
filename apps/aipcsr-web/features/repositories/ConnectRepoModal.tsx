@@ -6,6 +6,8 @@ import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
 import { useToast } from '../../hooks/useToast';
 import { apiClient } from '../../lib/api-client';
+import { mapApiError } from '../../lib/error-mapper';
+import { isValidGitHubRepoUrl } from '../../lib/finding-meta';
 
 interface ConnectRepoModalProps {
   isOpen: boolean;
@@ -21,14 +23,13 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({ isOpen, onCl
   const { toast } = useToast();
 
   const validateUrl = (url: string) => {
-    const githubRegex = /^(https?:\/\/)?(www\.)?github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+(\.git)?\/?$/;
-    if (!url) {
+    const cleanUrl = url.trim();
+    if (!cleanUrl) {
       setUrlError('Repository URL is required');
       return false;
     }
-    const cleanUrl = url.trim();
-    if (!githubRegex.test(cleanUrl)) {
-      setUrlError('Must be a valid GitHub URL (e.g., https://github.com/owner/repo)');
+    if (!isValidGitHubRepoUrl(cleanUrl)) {
+      setUrlError('Must be an HTTPS GitHub URL (e.g., https://github.com/owner/repo)');
       return false;
     }
     setUrlError('');
@@ -36,29 +37,31 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({ isOpen, onCl
   };
 
   const handleBlur = () => {
-    if (repoUrl) validateUrl(repoUrl);
+    if (repoUrl.trim()) validateUrl(repoUrl);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
-    if (!validateUrl(repoUrl)) return;
-    if (!branch) {
+    const cleanUrl = repoUrl.trim();
+    const cleanBranch = branch.trim();
+    if (!validateUrl(cleanUrl)) return;
+    if (!cleanBranch) {
       toast.error('Branch is required');
       return;
     }
 
     setLoading(true);
     try {
-      await apiClient.post('/repository/connect', { url: repoUrl, branch });
-      
+      await apiClient.post('/repository/connect', { url: cleanUrl, branch: cleanBranch });
+
       toast.success('Repository connected successfully');
       onSuccess();
       onClose();
       setRepoUrl('');
       setBranch('main');
     } catch (err: unknown) {
-      toast.error((err instanceof Error ? err.message : '') || 'Failed to connect repository');
+      toast.error(mapApiError(err));
     } finally {
       setLoading(false);
     }
@@ -86,7 +89,7 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({ isOpen, onCl
           fullWidth
           disabled={loading}
         />
-        
+
         <Input
           label="Default Branch"
           placeholder="main"
@@ -97,18 +100,18 @@ export const ConnectRepoModal: React.FC<ConnectRepoModalProps> = ({ isOpen, onCl
         />
 
         <div className="pt-4 flex justify-end space-x-3">
-          <Button 
-            variant="ghost" 
-            type="button" 
+          <Button
+            variant="ghost"
+            type="button"
             onClick={onClose}
             disabled={loading}
           >
             Cancel
           </Button>
-          <Button 
-            type="submit" 
+          <Button
+            type="submit"
             loading={loading}
-            disabled={!!urlError || !repoUrl}
+            disabled={!!urlError || !repoUrl.trim() || !branch.trim()}
           >
             Connect
           </Button>

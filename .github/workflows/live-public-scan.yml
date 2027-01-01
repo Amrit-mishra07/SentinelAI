@@ -32,11 +32,16 @@ jobs:
           import secrets
           from pathlib import Path
 
+          pg_password = secrets.token_hex(24)
+          redis_password = secrets.token_hex(24)
           key = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
           Path(".env").write_text(
               f"JWT_SECRET={secrets.token_hex(32)}\n"
               f"SECRETS_ENCRYPTION_KEY={key}\n"
               f"SCANNER_SERVICE_TOKEN={secrets.token_hex(32)}\n"
+              f"POSTGRES_PASSWORD={pg_password}\n"
+              f"DATABASE_URL=postgresql://aipcsr:{pg_password}@db:5432/aipcsr\n"
+              f"REDIS_PASSWORD={redis_password}\n"
           )
           PY
 

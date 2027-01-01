@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Copy, Check, Printer, Download } from 'lucide-react';
 import { RiskGauge } from './RiskGauge';
@@ -14,7 +14,7 @@ import { useToast } from '../../../hooks/useToast';
 import { apiClient } from '../../../lib/api-client';
 import { useReport } from '../../../hooks/useReport';
 import { useScanDetail } from '../../../hooks/useScanDetail';
-import { mapApiError } from '../../../lib/error-mapper';
+import { mapApiErrorAsync } from '../../../lib/error-mapper';
 import { SeverityLevel } from '../../../types';
 
 export function ReportPage({ scanId }: { scanId: string }) {
@@ -22,13 +22,29 @@ export function ReportPage({ scanId }: { scanId: string }) {
   const { report, loading, error, refetch, hasMore, loadMore, loadingMore } = useReport(scanId, scan?.status !== 'failed');
   const [downloading, setDownloading] = useState(false);
   const [copiedSha, setCopiedSha] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revokeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { toast } = useToast();
+
+  useEffect(() => {
+    if (scan?.status === 'completed' && !report) {
+      void Promise.resolve().then(refetch);
+    }
+  }, [scan?.status, report, refetch]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (revokeTimerRef.current) clearTimeout(revokeTimerRef.current);
+    };
+  }, []);
 
   const copySha = async (sha: string) => {
     try {
       await navigator.clipboard.writeText(sha);
       setCopiedSha(true);
-      setTimeout(() => setCopiedSha(false), 1800);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedSha(false), 1800);
     } catch {
       toast.error('Could not copy commit hash.');
     }
@@ -38,15 +54,17 @@ export function ReportPage({ scanId }: { scanId: string }) {
     if (!report?.pdf_ready || downloading) return;
     setDownloading(true);
     try {
-      const { data } = await apiClient.get<Blob>(`/report/${scanId}/download`, { responseType: 'blob' });
+      const { data } = await apiClient.get<Blob>(`/report/${encodeURIComponent(scanId)}/download`, { responseType: 'blob' });
       const url = URL.createObjectURL(data);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `SentinelAI_Report_${scanId}.pdf`;
+      const safeName = scanId.replace(/[^A-Za-z0-9_-]/g, '_');
+      link.download = `SentinelAI_Report_${safeName}.pdf`;
       link.click();
-      URL.revokeObjectURL(url);
+      if (revokeTimerRef.current) clearTimeout(revokeTimerRef.current);
+      revokeTimerRef.current = setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      toast.error(mapApiError(err));
+      toast.error(await mapApiErrorAsync(err));
     } finally {
       setDownloading(false);
     }
@@ -171,6 +189,7 @@ export function ReportPage({ scanId }: { scanId: string }) {
       <VulnerabilityList
         vulnerabilities={report.vulnerabilities || []}
         severityCounts={counts}
+        scan={scan ? { status: scan.status, commit_hash: scan.commit_hash } : undefined}
         hasMore={hasMore}
         onLoadMore={loadMore}
         loadingMore={loadingMore}

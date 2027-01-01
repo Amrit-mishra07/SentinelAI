@@ -5,8 +5,9 @@ type Theme = 'dark' | 'light';
 interface ThemeContextType { theme: Theme; toggleTheme: () => void }
 const ThemeContext = createContext<ThemeContextType>({ theme: 'dark', toggleTheme: () => {} });
 export const useTheme = () => useContext(ThemeContext);
+import { safeGetStorage, safeSetStorage } from '../../lib/api-client';
 function readTheme(): Theme {
-  const stored = localStorage.getItem('sentinel-theme');
+  const stored = safeGetStorage('sentinel-theme');
   if (stored === 'dark' || stored === 'light') return stored;
   return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
@@ -25,7 +26,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const theme = useSyncExternalStore(subscribe, readTheme, () => 'dark' as Theme);
   useEffect(() => { document.documentElement.classList.toggle('light', theme === 'light'); }, [theme]);
   const toggleTheme = () => {
-    localStorage.setItem('sentinel-theme', theme === 'dark' ? 'light' : 'dark');
+    safeSetStorage('sentinel-theme', theme === 'dark' ? 'light' : 'dark');
     window.dispatchEvent(new Event('sentinelai:theme-changed'));
   };
   return <ThemeContext.Provider value={{ theme, toggleTheme }}>{children}</ThemeContext.Provider>;

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useSyncExternalStore, useRef } from 'react';
+import React, { useEffect, useId, useSyncExternalStore, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 interface ModalProps {
@@ -11,17 +11,29 @@ interface ModalProps {
   preventClose?: boolean;
 }
 
+const FOCUSABLE_SELECTOR =
+  '[autofocus], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+
 export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, preventClose }) => {
   const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
   const modalRef = useRef<HTMLDivElement>(null);
-
+  const lastFocusedRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
 
   useEffect(() => {
-    if (isOpen && modalRef.current) {
-      // Prioritize autofocus elements, then inputs, then buttons (avoiding close button if possible)
-      const focusable = modalRef.current.querySelector('[autofocus], input:not([disabled]), textarea:not([disabled]), button:not([disabled]), [href], select, [tabindex]:not([tabindex="-1"])');
-      if (focusable) (focusable as HTMLElement).focus();
+    if (!isOpen) return;
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      lastFocusedRef.current = document.activeElement;
     }
+    const timer = requestAnimationFrame(() => {
+      const focusable = modalRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      focusable?.focus();
+    });
+    return () => {
+      cancelAnimationFrame(timer);
+      lastFocusedRef.current?.focus();
+      lastFocusedRef.current = null;
+    };
   }, [isOpen]);
 
   useEffect(() => {
@@ -30,6 +42,22 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !preventClose) {
         onClose();
+        return;
+      }
+      if (e.key === 'Tab' && modalRef.current) {
+        const items = Array.from(modalRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+          (el) => el.offsetParent !== null
+        );
+        if (items.length === 0) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
 
@@ -42,36 +70,37 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, 
   if (!mounted || !isOpen) return null;
 
   return createPortal(
-    <div 
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
       onClick={(e) => {
         if (e.target === e.currentTarget && !preventClose) onClose();
       }}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="modal-title"
+      aria-labelledby={titleId}
     >
-      <div 
+      <div
         ref={modalRef}
-        className="relative bg-sentinel-panel w-full max-w-md rounded-lg border border-sentinel-border shadow-2xl overflow-hidden animate-slide-in-right"
-        style={{ animationName: 'count-up' }} // reusing fade-up animation as slide-in
+        className="relative bg-sentinel-panel w-full max-w-md max-h-[90vh] flex flex-col rounded-lg border border-sentinel-border shadow-2xl overflow-hidden"
       >
-        <div className="flex items-center justify-between p-4 border-b border-sentinel-border">
-          <h2 id="modal-title" className="text-16px font-medium text-sentinel-text-primary">
+        <div className="flex items-center justify-between p-4 border-b border-sentinel-border shrink-0">
+          <h2 id={titleId} className="text-[16px] font-medium text-sentinel-text-primary">
             {title}
           </h2>
           {!preventClose && (
-            <button 
+            <button
+              type="button"
               onClick={onClose}
-              className="p-1 rounded hover:bg-sentinel-elevated text-sentinel-text-secondary transition-colors"
+              aria-label="Close modal"
+              className="p-1 rounded hover:bg-sentinel-elevated text-sentinel-text-secondary hover:text-sentinel-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sentinel-accent transition-colors"
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
           )}
         </div>
-        <div className="p-6">
+        <div className="p-6 overflow-y-auto">
           {children}
         </div>
       </div>

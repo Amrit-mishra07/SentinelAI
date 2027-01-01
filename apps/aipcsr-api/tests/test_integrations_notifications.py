@@ -173,8 +173,46 @@ def test_expiring_oauth_grant_refreshes_without_committing_callers_transaction(w
     response = MagicMock()
     response.json.return_value = {"access_token": "new-token", "refresh_token": "new-refresh", "expires_in": 3600}
     with patch("app.services.github_credentials.requests.post", return_value=response), patch.object(db, "commit") as commit:
-        assert get_github_token(user, db) == "new-token"
+        assert get_github_token(user, db, commit_refresh=False) == "new-token"
     commit.assert_not_called()
+
+
+def test_expiring_oauth_grant_commits_by_default_before_caller_4xx(workflow, monkeypatch):
+    client, db = workflow
+    configure_oauth(monkeypatch)
+    user = db.get(User, "owner")
+    user.github_token_expires_at = datetime.utcnow() - timedelta(seconds=1)
+    user.github_refresh_token = encrypt_secret("old-refresh")
+    db.commit()
+    token_response = MagicMock()
+    token_response.json.return_value = {"access_token": "rotated-token", "refresh_token": "rotated-refresh", "expires_in": 3600}
+    repo_response = MagicMock(status_code=200)
+    repo_response.json.return_value = {"id": 123, "full_name": "example/fixture", "permissions": {"push": True}}
+    with patch("app.services.github_credentials.requests.post", return_value=token_response), \
+         patch("app.routers.integrations.requests.get", return_value=repo_response):
+        assert client.post("/api/integrations/github/repositories/repo").status_code == 403
+    db.rollback()
+    db.expire_all()
+    refreshed = db.get(User, "owner")
+    assert get_secret(refreshed.github_token) == "rotated-token"
+    assert get_secret(refreshed.github_refresh_token) == "rotated-refresh"
+
+
+def test_colliding_delivery_id_does_not_leak_other_integration_scan(workflow):
+    client, db = workflow
+    registered(db)
+    db.add(GitHubIntegration(id="other-integration", repository_id="private", external_repository_id="999",
+                             webhook_secret=encrypt_secret("webhook-secret"), active=True))
+    db.commit()
+    content, headers = signed(push_payload(), delivery="shared-id")
+    with patch("app.routers.integrations.celery_client.send_task"):
+        assert client.post("/api/integrations/github/webhook/integration", content=content, headers=headers).status_code == 200
+    other_payload = {"repository": {"id": 999, "full_name": "example/other"},
+                     "ref": "refs/heads/main", "after": "b" * 40, "deleted": False}
+    other_content, other_headers = signed(other_payload, delivery="shared-id")
+    resp = client.post("/api/integrations/github/webhook/other-integration", content=other_content, headers=other_headers)
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "duplicate"}
 
 
 def test_notification_preferences_are_opt_in_and_persisted(workflow):

@@ -38,10 +38,11 @@ Requirements: Docker Engine with Compose v2, Git, and enough memory for the boun
 ```bash
 git clone https://github.com/Amrit-mishra07/SentinelAI.git
 cd SentinelAI
+# Note: legacy clones using Amrit-mishra07/AIpSCR.git work identically.
 cp .env.example .env
 ```
 
-Generate separate values for JWT_SECRET, SCANNER_SERVICE_TOKEN and SECRETS_ENCRYPTION_KEY, then put them in .env. Run the first command twice, once for each token:
+Generate separate values for JWT_SECRET, SCANNER_SERVICE_TOKEN, REDIS_PASSWORD, POSTGRES_PASSWORD and SECRETS_ENCRYPTION_KEY, then put them in .env (keeping DATABASE_URL in sync with POSTGRES_PASSWORD). Run the first command once per secret/password:
 
 ```bash
 python3 -c "import secrets; print(secrets.token_urlsafe(48))"
@@ -62,7 +63,7 @@ docker compose logs -f api worker
 
 Open [http://localhost:8080](http://localhost:8080). HTTP_PORT changes the local port. The local proxy binds only to 127.0.0.1; PostgreSQL and Redis are not published to the host.
 
-The API runs Alembic migrations before starting Uvicorn. The worker waits for API health, which follows migration startup. PostgreSQL, Redis and reports use named volumes. API and worker must receive the same database URL, encryption key and REPORTS_DIR.
+The one-shot `migrate` service runs Alembic migrations before `api`, `worker`, or `beat` start. PostgreSQL, Redis and reports use named volumes. API and worker must receive the same database URL, encryption key and REPORTS_DIR; the API mounts `/reports` read-only and exposes `/health` (liveness) and `/ready` (DB + Redis readiness).
 
 The API reference is available from inside its container at /docs; the normal application API routes begin with /api. For local host development, run Uvicorn on 8000 and open [http://localhost:8000/docs](http://localhost:8000/docs).
 
@@ -119,14 +120,17 @@ GitHub Actions additionally uses PostgreSQL/Redis service containers, checks mig
 
 ## Production configuration
 
-docker-compose.prod.yml is a standalone configuration. Provide DATABASE_URL, POSTGRES_PASSWORD, JWT_SECRET, SECRETS_ENCRYPTION_KEY, SCANNER_SERVICE_TOKEN and an explicit HTTPS CORS_ORIGINS value. The database credentials must match DATABASE_URL.
+docker-compose.prod.yml is a standalone configuration. Provide DATABASE_URL, POSTGRES_PASSWORD, REDIS_PASSWORD, JWT_SECRET, SECRETS_ENCRYPTION_KEY, SCANNER_SERVICE_TOKEN, NGINX_SERVER_NAME, an explicit HTTPS CORS_ORIGINS value, and an explicit HTTPS PUBLIC_BASE_URL. Use URL-safe passwords (or URL-encode special characters in DATABASE_URL/REDIS_URL).
 
-The existing infrastructure/nginx/nginx.prod.conf is a template: replace localhost with the deployment domain and configure its certificate paths before starting it. Obtain the initial certificate through a controlled ACME/bootstrap workflow; the certbot service renews existing certificates and does not provision the first one.
+`infrastructure/nginx/nginx.prod.conf.template` is rendered by Nginx's `envsubst` entrypoint using `NGINX_SERVER_NAME`. Run the HTTP-only ACME bootstrap script before the first deploy to provision initial certificates; the `certbot` container renews certificates and signals Nginx to reload via a shared trigger file (no Docker socket mount).
 
 ```bash
-docker compose -f docker-compose.prod.yml config --quiet
-docker compose -f docker-compose.prod.yml up -d --build
+NGINX_SERVER_NAME=app.example.com CERTBOT_EMAIL=ops@example.com \
+  bash infrastructure/deployment/bootstrap_tls.sh
+bash infrastructure/deployment/deploy.sh
 ```
+
+See [infrastructure/deployment/README.md](infrastructure/deployment/README.md) for the full hosting, pre-flight, backup, monitoring, and rollback runbook.
 
 Back up PostgreSQL, the report volume and the encryption key. Confirm migration behavior, volume ownership, sandbox execution, report download and credential revocation before accepting external users. Live OpenAI analysis and real GitHub draft PR creation require their own authorized integration checks; mocked tests do not verify account access.
 

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 type KeyHandler = (e: KeyboardEvent) => void;
 
@@ -7,25 +7,33 @@ interface Shortcuts {
 }
 
 export function useKeyboard(shortcuts: Shortcuts) {
+  const shortcutsRef = useRef(shortcuts);
+
+  useEffect(() => {
+    shortcutsRef.current = shortcuts;
+  }, [shortcuts]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger shortcuts if user is typing in an input, textarea, or contenteditable
-      const target = e.target as HTMLElement;
+      // Don't trigger shortcuts if user is typing in an input, textarea, select, or contenteditable
+      const target = e.target as HTMLElement | null;
       if (
-        target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.isContentEditable
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
       ) {
         // Allow Escape to propagate even in inputs
         if (e.key !== 'Escape') return;
       }
 
-      for (const [keyCombination, handler] of Object.entries(shortcuts)) {
+      for (const [keyCombination, handler] of Object.entries(shortcutsRef.current)) {
         const keys = keyCombination.toLowerCase().split('+');
         const needsCtrlOrMeta = keys.includes('cmd') || keys.includes('ctrl');
         const needsShift = keys.includes('shift');
         const needsAlt = keys.includes('alt');
-        
+
         const mainKey = keys.filter(k => !['cmd', 'ctrl', 'shift', 'alt'].includes(k))[0];
 
         const hasCtrlOrMeta = e.ctrlKey || e.metaKey;
@@ -46,5 +54,5 @@ export function useKeyboard(shortcuts: Shortcuts) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [shortcuts]);
+  }, []);
 }

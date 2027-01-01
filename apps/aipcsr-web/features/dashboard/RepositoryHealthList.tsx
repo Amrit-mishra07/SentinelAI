@@ -46,6 +46,8 @@ export const RepositoryHealthList: React.FC<RepositoryHealthListProps> = ({ repo
                 <div className="shrink-0">
                   {repo.last_scan_severity ? (
                     <Badge variant={repo.last_scan_severity} />
+                  ) : repo.last_scan_at ? (
+                    <Badge variant="clean" />
                   ) : (
                     <span className="text-[11px] text-sentinel-text-tertiary">Unscanned</span>
                   )}

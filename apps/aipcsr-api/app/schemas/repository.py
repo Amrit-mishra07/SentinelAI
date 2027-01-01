@@ -18,6 +18,7 @@ class RepositoryResponse(BaseModel):
     default_branch: str
     last_scan_at: Optional[datetime] = None
     last_scan_severity: Optional[str] = None
+    total_vulnerabilities: int = 0
     created_at: datetime
     updated_at: datetime
 

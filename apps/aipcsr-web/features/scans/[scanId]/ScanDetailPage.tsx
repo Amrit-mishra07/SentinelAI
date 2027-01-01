@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, ArrowRight, Copy, Check, X, ExternalLink, ShieldCheck, CheckCircle2, XCircle, AlertTriangle, Info } from 'lucide-react';
 import { ScanTerminal } from './ScanTerminal';
@@ -20,6 +20,7 @@ import {
   getAutomatedCheck,
   getBoundaryTag,
   getDiffStats,
+  getDraftPrEligibility,
   getScannerEngine,
   getSecurityReview,
   isValidGitHubPrUrl,
@@ -36,10 +37,17 @@ export function ScanDetailPage({ scanId }: { scanId: string }) {
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
   const [copiedSha, setCopiedSha] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [selectedVuln, setSelectedVuln] = useState<Vulnerability | null>(null);
   const [drawerBusy, setDrawerBusy] = useState(false);
   const { toast } = useToast();
   const router = useRouter();
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (scan?.status === 'completed') void Promise.resolve().then(refreshReport);
@@ -59,7 +67,8 @@ export function ScanDetailPage({ scanId }: { scanId: string }) {
     try {
       await navigator.clipboard.writeText(sha);
       setCopiedSha(true);
-      setTimeout(() => setCopiedSha(false), 1800);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedSha(false), 1800);
     } catch {
       toast.error('Could not copy commit hash.');
     }
@@ -86,7 +95,7 @@ export function ScanDetailPage({ scanId }: { scanId: string }) {
     if (drawerBusy) return;
     setDrawerBusy(true);
     try {
-      await apiClient.post(`/report/vulnerability/${id}/${endpoint}`);
+      await apiClient.post(`/report/vulnerability/${encodeURIComponent(id)}/${endpoint}`);
       toast.success(
         endpoint === 'patch'
           ? 'Patch validation queued. A draft PR will require human review.'
@@ -197,6 +206,7 @@ export function ScanDetailPage({ scanId }: { scanId: string }) {
               loadingMore={loadingMore}
               onChange={refreshReport}
               severityCounts={report.severity_counts}
+              scan={{ status: scan.status, commit_hash: scan.commit_hash }}
               selectedId={activeVuln?.id ?? null}
               onSelect={(v) => setSelectedVuln((prev) => (prev?.id === v.id ? null : v))}
             />
@@ -210,6 +220,7 @@ export function ScanDetailPage({ scanId }: { scanId: string }) {
                 aria-hidden="true"
               />
               <aside
+                role="region"
                 aria-label="Finding evidence drawer"
                 className="fixed inset-y-0 right-0 z-50 w-full max-w-[480px] bg-sentinel-panel border-l border-sentinel-border shadow-xl overflow-y-auto p-5 space-y-4 xl:static xl:z-auto xl:max-w-none xl:col-span-5 xl:border xl:rounded-lg xl:shadow-none xl:self-start xl:sticky xl:top-20"
               >
@@ -219,9 +230,8 @@ export function ScanDetailPage({ scanId }: { scanId: string }) {
                   const engine = getScannerEngine(activeVuln.rule_id);
                   const boundary = getBoundaryTag(activeVuln);
                   const diffStats = getDiffStats(activeVuln.ai_patch);
-                  const available =
-                    (!activeVuln.patch_status || activeVuln.patch_status === 'pending' || activeVuln.patch_status === 'failed') &&
-                    !!activeVuln.ai_patch;
+                  const isActiveState = !activeVuln.patch_status || activeVuln.patch_status === 'pending' || activeVuln.patch_status === 'failed';
+                  const eligibility = getDraftPrEligibility(activeVuln, { status: scan.status, commit_hash: scan.commit_hash });
                   const AutoIcon =
                     autoCheck.tone === 'passed'
                       ? CheckCircle2
@@ -329,43 +339,51 @@ export function ScanDetailPage({ scanId }: { scanId: string }) {
                         </p>
                       )}
 
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-sentinel-border-muted">
-                        {available && (
-                          <Button
-                            size="sm"
-                            loading={drawerBusy}
-                            disabled={drawerBusy}
-                            onClick={() => drawerAction(activeVuln.id, 'patch')}
+                      <div className="space-y-2 pt-2 border-t border-sentinel-border-muted">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isActiveState && (
+                            <Button
+                              size="sm"
+                              loading={drawerBusy}
+                              disabled={drawerBusy || !eligibility.eligible}
+                              title={eligibility.reason || undefined}
+                              onClick={() => drawerAction(activeVuln.id, 'patch')}
+                            >
+                              Validate and open draft PR
+                            </Button>
+                          )}
+                          {isActiveState && !!activeVuln.ai_patch && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={drawerBusy}
+                              onClick={() => drawerAction(activeVuln.id, 'dismiss')}
+                            >
+                              Dismiss
+                            </Button>
+                          )}
+                          {isValidGitHubPrUrl(activeVuln.pr_url) && (
+                            <a
+                              href={activeVuln.pr_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[12px] font-medium text-sentinel-accent hover:underline"
+                            >
+                              Review draft PR <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            </a>
+                          )}
+                          <Link
+                            href="/patches"
+                            className="ml-auto inline-flex items-center gap-1 text-[12px] font-medium text-sentinel-accent hover:underline"
                           >
-                            Validate and open draft PR
-                          </Button>
+                            Review in AI Patches <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                          </Link>
+                        </div>
+                        {isActiveState && !eligibility.eligible && eligibility.reason && (
+                          <p className="text-[11px] text-sentinel-text-secondary">
+                            {eligibility.reason}
+                          </p>
                         )}
-                        {available && (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={drawerBusy}
-                            onClick={() => drawerAction(activeVuln.id, 'dismiss')}
-                          >
-                            Dismiss
-                          </Button>
-                        )}
-                        {isValidGitHubPrUrl(activeVuln.pr_url) && (
-                          <a
-                            href={activeVuln.pr_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[12px] font-medium text-sentinel-accent hover:underline"
-                          >
-                            Review draft PR <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                          </a>
-                        )}
-                        <Link
-                          href="/patches"
-                          className="ml-auto inline-flex items-center gap-1 text-[12px] font-medium text-sentinel-accent hover:underline"
-                        >
-                          Review in AI Patches <ArrowRight className="w-3 h-3" aria-hidden="true" />
-                        </Link>
                       </div>
                     </>
                   );

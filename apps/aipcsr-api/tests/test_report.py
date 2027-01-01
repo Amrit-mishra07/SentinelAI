@@ -26,11 +26,11 @@ def override_get_db():
     finally:
         db.close()
 
-app.dependency_overrides[get_current_user] = override_get_current_user
-app.dependency_overrides[get_db] = override_get_db
-
 @pytest.fixture(autouse=True)
 def setup_db():
+    overrides = app.dependency_overrides.copy()
+    app.dependency_overrides[get_current_user] = override_get_current_user
+    app.dependency_overrides[get_db] = override_get_db
     db = TestingSessionLocal()
     # clear all tables in reverse foreign key order to prevent IntegrityError
     from app.models.vulnerability import Vulnerability
@@ -53,6 +53,8 @@ def setup_db():
     db.commit()
     db.close()
     yield
+    app.dependency_overrides.clear()
+    app.dependency_overrides.update(overrides)
 
 def test_get_report():
     scan_id = "test-scan-123"

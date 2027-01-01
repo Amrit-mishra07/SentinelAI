@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Input } from '../../../components/ui/Input';
 import { Button } from '../../../components/ui/Button';
 import { useToastContext } from '../../../components/ui/ToastProvider';
-import { apiClient, ApiClientError } from '../../../lib/api-client';
+import { apiClient, ApiClientError, safeSetStorage } from '../../../lib/api-client';
 import { AuthResponse } from '../../../types';
 import { motion } from 'framer-motion';
 
@@ -18,6 +18,15 @@ export const LoginForm: React.FC = () => {
   
   const router = useRouter();
   const { success, error: toastError } = useToastContext();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+    };
+  }, []);
 
   const handleEmailBlur = () => {
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -52,18 +61,20 @@ export const LoginForm: React.FC = () => {
       const body = { email, password };
       const response = await apiClient.post<AuthResponse>('/auth/login', body);
       
-      localStorage.setItem('token', response.data.access_token);
-      localStorage.setItem('user', JSON.stringify(response.data.user));
+      safeSetStorage('token', response.data.access_token);
+      safeSetStorage('user', JSON.stringify(response.data.user));
       window.dispatchEvent(new Event('sentinelai:auth-changed'));
-      
+
       success('Login successful');
-      setTimeout(() => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = setTimeout(() => {
         router.push('/dashboard');
       }, 300);
-      
+
     } catch (err: unknown) {
       setShake(true);
-      setTimeout(() => setShake(false), 400);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = setTimeout(() => setShake(false), 400);
       
       // If our interceptor threw it, err.original is the AxiosError
       const is401 = err instanceof ApiClientError && err.status === 401;

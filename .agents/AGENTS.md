@@ -9,9 +9,9 @@ This file defines the project-scoped rules and guidelines for AI agents working 
   - Python workers (`apps/aipcsr-worker`) must securely extend `sys.path` to import from `apps/aipcsr-api` and `core/`.
 - **Infrastructure**: All new services must have a corresponding Dockerfile and be added to `docker-compose.yml`.
 
-## 🎨 Frontend (Next.js 14) Guidelines
+## 🎨 Frontend (Next.js 16 / React 19) Guidelines
 - **Location**: `apps/aipcsr-web/`
-- **Framework**: Use Next.js App Router paradigm (`app/` directory). Do not use the deprecated `pages/` router.
+- **Framework**: Use Next.js App Router paradigm (`app/` directory, `output: 'standalone'`). Do not use the deprecated `pages/` router.
 - **Styling**: strictly use TailwindCSS. Do not write vanilla CSS unless absolutely necessary.
 - **TypeScript**: Adhere to strict type-safety. Avoid using `any`; define robust interfaces in `types/`.
 - **State & Data**: Use React Server Components by default. Add `'use client'` only when utilizing client-side hooks (e.g., `useState`, `useEffect`).

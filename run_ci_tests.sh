@@ -19,6 +19,11 @@ export PYTHONPATH="$task_root/apps/aipcsr-api:$task_root/apps/aipcsr-worker:$tas
 # Controlled fixture files only. Production Compose always uses bwrap.
 export SCANNER_SANDBOX="${SCANNER_SANDBOX:-process}"
 
+if [[ "${APP_ENV:-}" == "production" ]]; then
+  echo "Refusing to run CI test suite with APP_ENV=production." >&2
+  exit 1
+fi
+
 "$task_python" -m alembic -c core/db-core/alembic.ini upgrade head
 "$task_python" -m pytest apps/aipcsr-api/tests core/tests apps/aipcsr-worker/tests -q
 if [[ "${SKIP_FRONTEND:-0}" != "1" ]]; then

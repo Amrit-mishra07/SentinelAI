@@ -1,8 +1,7 @@
 """Durable notification outbox with bounded SMTP retries and honest delivery states."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 import hashlib
-import os
 from pathlib import Path
 import smtplib
 import ssl
@@ -10,9 +9,23 @@ import sys
 import uuid
 
 base_dir = Path(__file__).resolve().parents[3]
-for relative in ("apps/aipcsr-api", "core/db-core"):
+for relative in ("apps/aipcsr-api", "core/db-core", "core/observability"):
     sys.path.insert(0, str(base_dir / relative))
 from celery import shared_task
+
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _get_logger():
+    try:
+        from logger import StructuredLogger
+        return StructuredLogger("sentinelai.worker.notification")
+    except ImportError:
+        return None
 
 
 def enqueue_scan_notification(db, scan, repository, report):
@@ -43,13 +56,13 @@ def enqueue_scan_notification(db, scan, repository, report):
               f"Findings: {report.vulnerabilities_count}\nHighest severity: {severity or 'none'}\n\n"
               f"View report: {settings.PUBLIC_BASE_URL.rstrip('/')}/reports/{scan.id}\n\n"
               "Manage notification preferences in SentinelAI Settings."),
-        status="pending", attempts=0, next_attempt_at=datetime.utcnow(),
+        status="pending", attempts=0, next_attempt_at=_utc_now(),
     )
     db.add(record)
     return record
 
 
-@shared_task
+@shared_task(soft_time_limit=120, time_limit=150)
 def notify_scan(scan_id: str) -> dict:
     """Dispatch a committed scan's outbox entry without inventing delivery success."""
     from session import SessionLocal
@@ -73,7 +86,31 @@ def notify_scan(scan_id: str) -> dict:
         db.close()
 
 
-@shared_task
+def _send_via_smtp(settings, message: EmailMessage, mark_sending) -> None:
+    use_implicit_ssl = settings.SMTP_PORT == 465
+    if settings.SMTP_USERNAME and not (settings.SMTP_USE_TLS or use_implicit_ssl):
+        if settings.SMTP_HOST.strip().lower() not in _LOOPBACK_HOSTS:
+            raise RuntimeError("SMTP TLS is required when sending SMTP credentials to a remote host")
+    context = ssl.create_default_context()
+    if use_implicit_ssl:
+        smtp_ctx = smtplib.SMTP_SSL(settings.SMTP_HOST, settings.SMTP_PORT, timeout=20, context=context)
+    else:
+        smtp_ctx = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=20)
+    with smtp_ctx as client:
+        client.ehlo()
+        if not use_implicit_ssl and settings.SMTP_USE_TLS:
+            client.starttls(context=context)
+            client.ehlo()
+        if settings.SMTP_USERNAME:
+            client.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
+        mark_sending(True)
+        refused = client.send_message(message)
+        if refused:
+            mark_sending(False)
+            raise RuntimeError("SMTP rejected the recipient")
+
+
+@shared_task(soft_time_limit=120, time_limit=150)
 def send_notification(notification_id: str) -> dict:
     """At most one active sender; ambiguous SMTP acceptance requires manual review."""
     from session import SessionLocal
@@ -82,10 +119,11 @@ def send_notification(notification_id: str) -> dict:
     from app.models.notification import NotificationPreference
     from app.models.user import User
     db = SessionLocal()
+    logger = _get_logger()
     try:
         if not settings.SMTP_HOST or not settings.SMTP_FROM:
             return {"status": "provider_unavailable"}
-        now = datetime.utcnow()
+        now = _utc_now()
         claimed = db.query(NotificationOutbox).filter(
             NotificationOutbox.id == notification_id,
             NotificationOutbox.status.in_(["pending", "failed"]),
@@ -113,40 +151,43 @@ def send_notification(notification_id: str) -> dict:
         identity = hashlib.sha256(record.id.encode()).hexdigest()
         message["Message-ID"] = f"<{identity}@sentinelai.local>"
         message.set_content(record.body)
-        sending = False
+        sending_state = [False]
+
+        def _set_sending(value: bool) -> None:
+            sending_state[0] = value
+
         try:
-            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=20) as client:
-                client.ehlo()
-                if settings.SMTP_USE_TLS:
-                    client.starttls(context=ssl.create_default_context())
-                    client.ehlo()
-                if settings.SMTP_USERNAME:
-                    client.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
-                sending = True
-                refused = client.send_message(message)
-                if refused:
-                    sending = False
-                    raise RuntimeError("SMTP rejected the recipient")
+            _send_via_smtp(settings, message, _set_sending)
             record.status = "sent"
-            record.sent_at = datetime.utcnow()
+            record.sent_at = _utc_now()
             record.error_message = None
             record.next_attempt_at = None
-        except Exception:
-            if sending:
+        except Exception as exc:
+            if logger:
+                logger.log_error(
+                    "smtp_delivery_error",
+                    notification_id=record.id,
+                    after_accept=sending_state[0],
+                    error_type=type(exc).__name__,
+                )
+            if sending_state[0]:
                 record.status = "unknown"
                 record.error_message = "SMTP delivery confirmation was lost. Check the provider before retrying to avoid duplicate email."
                 record.next_attempt_at = None
             else:
                 record.status = "failed"
                 record.error_message = "SMTP delivery failed before acceptance. Check provider settings."
-                record.next_attempt_at = datetime.utcnow() + timedelta(seconds=min(3600, 60 * 2**record.attempts))
+                if record.attempts >= 5:
+                    record.next_attempt_at = None
+                else:
+                    record.next_attempt_at = _utc_now() + timedelta(seconds=min(3600, 60 * 2**record.attempts))
         db.commit()
         return {"status": record.status, "notification_id": record.id}
     finally:
         db.close()
 
 
-@shared_task
+@shared_task(soft_time_limit=120, time_limit=150)
 def dispatch_pending_notifications() -> dict:
     """Recover committed outbox records after broker outages; never retry uncertain sends."""
     from session import SessionLocal
@@ -155,8 +196,9 @@ def dispatch_pending_notifications() -> dict:
     if not settings.SMTP_HOST or not settings.SMTP_FROM:
         return {"status": "provider_unavailable", "queued": 0}
     db = SessionLocal()
+    logger = _get_logger()
     try:
-        now = datetime.utcnow()
+        now = _utc_now()
         db.query(NotificationOutbox).filter(
             NotificationOutbox.status == "sending", NotificationOutbox.next_attempt_at <= now
         ).update({NotificationOutbox.status: "unknown",
@@ -165,9 +207,20 @@ def dispatch_pending_notifications() -> dict:
         db.commit()
         records = db.query(NotificationOutbox).filter(
             NotificationOutbox.status.in_(["pending", "failed"]), NotificationOutbox.attempts < 5,
-            NotificationOutbox.next_attempt_at <= now).limit(100).all()
+            NotificationOutbox.next_attempt_at <= now
+        ).order_by(NotificationOutbox.created_at.asc()).limit(100).all()
+        queued = 0
         for record in records:
-            send_notification.delay(record.id)
-        return {"status": "queued", "queued": len(records)}
+            try:
+                send_notification.delay(record.id)
+                queued += 1
+            except Exception as exc:
+                if logger:
+                    logger.log_error(
+                        "notification_requeue_failed",
+                        notification_id=record.id,
+                        error_type=type(exc).__name__,
+                    )
+        return {"status": "queued", "queued": queued}
     finally:
         db.close()

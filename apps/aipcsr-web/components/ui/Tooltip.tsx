@@ -28,8 +28,8 @@ export const Tooltip: React.FC<TooltipProps> = ({ children, content, position = 
       {children}
       {isVisible && (
         <div 
-          className={`absolute z-50 px-2 py-1 text-xs font-medium text-sentinel-text-primary bg-sentinel-bg-elevated border border-sentinel-border rounded shadow-lg whitespace-nowrap animate-slide-in-right ${positionClasses[position]}`}
-          style={{ animationName: 'count-up', animationDuration: '0.15s' }}
+          role="tooltip"
+          className={`absolute z-50 px-2 py-1 text-xs font-medium text-sentinel-text-primary bg-sentinel-elevated border border-sentinel-border rounded shadow-lg whitespace-nowrap ${positionClasses[position]}`}
         >
           {content}
         </div>
